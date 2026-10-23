@@ -10,7 +10,8 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - EN wav2vec2-base: dev 0.7516. This draw is lower than the A001 seed mean of 0.780, because time-budget runs aren't bit-reproducible (s/epoch varies 200–225).
   - FR WavLM-base-plus: dev 0.8750.
   - Test numbers are recorded only in results.tsv, for the human.
-- Phase B: — (B001 FT-only student baseline running)
+- **Phase B, FT-only student** (B001, DistilHuBERT, 15 min): UR_lang_mean **0.6798** (0.676/0.684/0.680, sd 0.004); EN 0.697, FR 0.663. This is the bar MTKD must beat.
+- **Phase B, MTKD baseline** (B002, language routing, λ=0.25, T=5): UR_lang_mean **0.6829** (0.682/0.675/0.691); EN 0.696, FR 0.670. That is **+0.3 vs FT-only (CI [−1.5, +2.1]), not significant.**
 
 ## Learnings
 - 2026-10-23 S000_smoke (infra check, wav2vec2-base L2, EN S1, 3 min): works end-to-end on a Kaggle T4.
@@ -59,7 +60,20 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 - **Phase A stop rule hit:** 6 consecutive EN discards (A002, A003-EN, A005, A006, A007, A008).
   - Locked recipe: **EN = baseline wav2vec2-base, LR 3e-5, batch 8; FR = WavLM-base-plus** (commit 9cf965a recipe).
   - EN ideas left untried: XLS-R-300m (too slow and heavy for a 30-min T4 budget), layer-wise LR decay, unfreezing the CNN.
+- **B003_lambda05** (λ_KD 0.5, seed 42) → **DISCARD**: 0.6846, +0.2 vs B002 (P=0.58).
+- **Why KD ≈ FT so far:**
+  - The KD loss is correctly T²-scaled and larger than CE (2.9→0.30 vs 1.17→0.15), so it isn't vanishing.
+  - The teachers saw these exact train clips and agree with the hard labels about 90% of the time. Soft targets add little beyond the labels.
+  - Teacher-logit caching costs about 6 min per kernel (155 s EN + 212 s FR). Seeds in one kernel share it.
+- **FR is the gap:** teacher dev 0.875 vs student FR 0.66–0.69. FR is only 336 of the 4301 train clips (8% of batches).
+- **B004_balMTKD / B005_balFT** (BALANCE_LANG 1, seed 42) → **DISCARD both**.
+  - MTKD 0.6620 (−2.1 vs the B002 mean); FT 0.6612. FR drops to 0.615 in both.
+  - Oversampling 336 FR clips with replacement overfits FR. Under balancing, KD vs FT is +0.1, so KD still adds nothing.
 
 ## Hypotheses
+
+- **B006_confidence** (lane 1) + **B007_uniform** (lane 2): `--ROUTING confidence` (CONF_TAU 0.1) and `--ROUTING uniform`, seed 42.
+  - Why: this is the core MTKD question. Does letting each clip draw on both teachers (cross-lingual soft labels) beat the language oracle?
+  - Compare vs B002 (language), 3-seed mean 0.6829.
 
 ## Needs human
