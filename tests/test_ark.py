@@ -101,3 +101,11 @@ def test_datasets_torchvision_path_disabled():
     import datasets.config
     import mtkd4ser  # noqa: F401
     assert datasets.config.TORCHVISION_AVAILABLE is False
+
+
+def test_ark_recipe_seeds(tmp_path):
+    rec = tmp_path / "recipe_A.args"
+    rec.write_text("@@EN --LANGUAGE EN  # comment\n@@FR --LANGUAGE FR\n")
+    toks = ark._read_recipe(str(rec), ["EN"], [], [42, 43])
+    assert toks == ["@@ENs42", "--LANGUAGE", "EN", "--SEED", "42", "@@ENs43", "--LANGUAGE", "EN", "--SEED", "43"]
+    assert [r for r, _ in ark._split_jobs("b", toks, 30.0)] == ["b_ENs42", "b_ENs43"]

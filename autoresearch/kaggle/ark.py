@@ -181,7 +181,7 @@ def _recipe_phase(path: str, default: str) -> str:
     return "B" if "_B" in base else "A" if "_A" in base else default
 
 
-def _read_recipe(path: str, only: list | None, extra: list) -> list:
+def _read_recipe(path: str, only: list | None, extra: list, seeds: list | None = None) -> list:
     toks = []
     for line in open(path):
         toks += line.split("#", 1)[0].split()
@@ -199,6 +199,8 @@ def _read_recipe(path: str, only: list | None, extra: list) -> list:
         jobs = [j for j in jobs if j[0] in only]
         if not jobs:
             sys.exit(f"no job tagged {only} in {path}")
+    if seeds:
+        jobs = [(f"{tag or 'job'}s{sd}", args + ["--SEED", str(sd)]) for tag, args in jobs for sd in seeds]
     out = []
     for tag, args in jobs:
         out += ([f"@@{tag}"] if tag else []) + args + extra
@@ -373,6 +375,7 @@ def main(argv: list | None = None):
     b.add_argument("--recipe", help="args file (# comments, @@TAG starts a job); phase = A/B from its name")
     b.add_argument("--only", nargs="+", help="run only these @@TAG jobs of the recipe")
     b.add_argument("--extra", default="", help="extra main.py args appended to every job, e.g. '--SEED 43'")
+    b.add_argument("--seeds", nargs="+", type=int, help="repeat every recipe job once per seed (tag <TAG>s<seed>)")
     for name in ("submit", "fetch", "show"):
         sub.add_parser(name).add_argument("run")
     sub.add_parser("status")
@@ -381,7 +384,8 @@ def main(argv: list | None = None):
     a = parse(p, argv)
     if a.cmd == "build":
         if a.recipe:
-            a.main_args, a.phase = _read_recipe(a.recipe, a.only, a.extra.split()), _recipe_phase(a.recipe, a.phase)
+            a.main_args = _read_recipe(a.recipe, a.only, a.extra.split(), a.seeds)
+            a.phase = _recipe_phase(a.recipe, a.phase)
     {"build": build, "submit": submit, "status": status, "build-data": build_data, "fetch": fetch, "show": show, "quota": quota}[a.cmd](a)
 
 
