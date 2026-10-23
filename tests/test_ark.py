@@ -26,7 +26,7 @@ def _working_tree_ref():
 
 
 def _build_and_run(tmp, root, run, main_args, lock=False, phase="A"):
-    a = types.SimpleNamespace(run=run, phase=phase, budget=0.0, lock=lock, main_args=main_args)
+    a = types.SimpleNamespace(run=run, phase=phase, budget=0.0, lock=lock, main_args=main_args, lane=1)
     ark.build(a, ref=_working_tree_ref())
     work = os.path.join(root, "working")
     shutil.rmtree(work, ignore_errors=True)
@@ -46,6 +46,7 @@ def test_ark_kernel_offline(tmp_path, monkeypatch):
         pytest.skip("needs the git repo")
     tmp = str(tmp_path)
     monkeypatch.setattr(ark, "BUILD", os.path.join(tmp, "build"))
+    monkeypatch.setenv("ARK_RELOCK", "1")   # no Kaggle status call for the fake lock kernel
     monkeypatch.setattr(ark, "_settings", lambda: {"username": "u", "data_kernel": "data",
                                                    "kernel_slug": "ar", "teachers_kernel": "teachers"})
     root = os.path.join(tmp, "kaggle")

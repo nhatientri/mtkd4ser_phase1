@@ -155,8 +155,14 @@ def _kaggle(*args, check=True) -> str:
     return r.stdout + r.stderr
 
 
-def _slug(s: dict, lock: bool) -> str:
-    return s["teachers_kernel"] if lock else s["kernel_slug"]
+def _slug(s: dict, lock: bool, lane: int = 1) -> str:
+    if lock:
+        return s["teachers_kernel"]
+    return s["kernel_slug"] + (f"-{lane}" if lane > 1 else "")
+
+
+def _info_slug(s: dict, info: dict) -> str:
+    return info.get("slug") or _slug(s, info["lock"])
 
 
 def _split_jobs(run: str, main_args: list, budget: float) -> list:
@@ -224,7 +230,11 @@ def build(a, ref: str = "HEAD"):
     os.makedirs(out)
     with open(os.path.join(out, "run.py"), "w") as f:
         f.write(src)
-    slug = _slug(s, a.lock)
+    slug = _slug(s, a.lock, a.lane)
+    if a.lock and not os.environ.get("ARK_RELOCK"):
+        st = _kaggle("kernels", "status", f"{s['username']}/{slug}", check=False)
+        if "complete" in st.lower():
+            sys.exit(f"{slug} already holds locked teachers that phase B attaches; set ARK_RELOCK=1 to replace them.")
     meta = {
         "id": f"{s['username']}/{slug}", "title": slug, "code_file": "run.py",
         "language": "python", "kernel_type": "script", "is_private": True,
@@ -236,7 +246,7 @@ def build(a, ref: str = "HEAD"):
     with open(os.path.join(out, "kernel-metadata.json"), "w") as f:
         json.dump(meta, f, indent=2)
     with open(os.path.join(out, "ark.json"), "w") as f:
-        json.dump({"run": a.run, "commit": commit, "phase": a.phase, "lock": a.lock,
+        json.dump({"run": a.run, "commit": commit, "phase": a.phase, "lock": a.lock, "slug": slug,
                    "budget_min": budget, "jobs": jobs}, f, indent=2)
     print(f"built {out} (commit {commit}, {len(archive) / 1024:.0f} KB code, kernel {meta['id']}, "
           f"jobs {[r for r, _ in jobs]}, {budget:g} train-min)")
@@ -271,7 +281,7 @@ def submit(a):
 
 def status(a):
     s = _settings()
-    for slug in (s["kernel_slug"], s["teachers_kernel"], s.get("data_kernel")):
+    for slug in (s["kernel_slug"], s["kernel_slug"] + "-2", s["teachers_kernel"], s.get("data_kernel")):
         if slug:
             print(_kaggle("kernels", "status", f"{s['username']}/{slug}", check=False).strip())
 
@@ -287,12 +297,12 @@ def _log_quota(run, wall_sec):
 def fetch(a):
     s = _settings()
     info = json.load(open(os.path.join(BUILD, a.run, "ark.json")))
-    st = _kaggle("kernels", "status", f"{s['username']}/{_slug(s, info['lock'])}", check=False)
+    st = _kaggle("kernels", "status", f"{s['username']}/{_info_slug(s, info)}", check=False)
     if "complete" not in st.lower() and "error" not in st.lower() and "cancel" not in st.lower():
         sys.exit(f"not finished: {st.strip()}")
     dest = os.path.join(RUNS, a.run)
     os.makedirs(dest, exist_ok=True)
-    _kaggle("kernels", "output", f"{s['username']}/{_slug(s, info['lock'])}", "-p", dest, "-o", "-q",
+    _kaggle("kernels", "output", f"{s['username']}/{_info_slug(s, info)}", "-p", dest, "-o", "-q",
             "--file-pattern", r".*\.(json|log)$")
     summ = os.path.join(dest, "ark_summary.json")
     if os.path.isfile(summ):
@@ -375,6 +385,7 @@ def main(argv: list | None = None):
     b.add_argument("--recipe", help="args file (# comments, @@TAG starts a job); phase = A/B from its name")
     b.add_argument("--only", nargs="+", help="run only these @@TAG jobs of the recipe")
     b.add_argument("--extra", default="", help="extra main.py args appended to every job, e.g. '--SEED 43'")
+    b.add_argument("--lane", type=int, default=1, help="experiment lane: 2 = second kernel slug (parallel GPU session)")
     b.add_argument("--seeds", nargs="+", type=int, help="repeat every recipe job once per seed (tag <TAG>s<seed>)")
     for name in ("submit", "fetch", "show"):
         sub.add_parser(name).add_argument("run")
