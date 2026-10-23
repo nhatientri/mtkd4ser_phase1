@@ -6,7 +6,11 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 - Phase A EN: 0.7796 dev UR (A001 baseline, 3-seed mean, sd 0.015). JSONs in runs/A001_baseline.
 - Phase A FR: **0.8472** dev UR, WavLM-base-plus (A003 s42 + A004 s43/s44; mean of 0.833/0.833/0.875). Commit 5140199.
   - Previous: 0.7569 with wav2vec2-base (A001).
-- Phase B: —
+- **Teachers LOCKED** (tag `teachers-v1`, kernel `ngnghung/mtkd4ser-teachers`, files `teachers_v1_EN.pth` and `teachers_v1_FR.pth`):
+  - EN wav2vec2-base: dev 0.7516. This draw is lower than the A001 seed mean of 0.780, because time-budget runs aren't bit-reproducible (s/epoch varies 200–225).
+  - FR WavLM-base-plus: dev 0.8750.
+  - Test numbers are recorded only in results.tsv, for the human.
+- Phase B: — (B001 FT-only student baseline running)
 
 ## Learnings
 - 2026-10-23 S000_smoke (infra check, wav2vec2-base L2, EN S1, 3 min): works end-to-end on a Kaggle T4.
@@ -57,6 +61,5 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - EN ideas left untried: XLS-R-300m (too slow and heavy for a 30-min T4 budget), layer-wise LR decay, unfreezing the CNN.
 
 ## Hypotheses
-- **teachers_v1** (lock run, submitted): recipe_A as of 9cf965a, seed 42, test enabled, checkpoints kept in kernel `mtkd4ser-teachers`.
 
 ## Needs human
