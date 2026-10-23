@@ -36,6 +36,27 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 - **A004_wavlmFR** (FR-only seeds 43/44): 0.833 and 0.875. 3v3 bootstrap +9.0 pt, CI [+1.0, +17.1] → **KEEP: the FR teacher is now WavLM-base-plus.**
   - WavLM FR peaks later (epoch 21–34, vs 8–18 for wav2vec2). The 10-min budget is still enough.
 - **Lesson:** the best backbone differs per language here. EN (IEMOCAP, conversational) prefers wav2vec2-base under a 30-min budget. FR (CaFE, acted) prefers WavLM.
+- **A005_lrEN** (EN LR 6e-5, seed 42) → **DISCARD**.
+  - 0.7749: −1.5 vs the same seed (P=0.19), −0.5 vs the 3-seed mean.
+  - Train UR reaches 0.98 while dev stays at 0.76–0.78. **EN overfits; it is not budget-bound.** The late best epoch was just dev noise.
+  - Next: regularisation or augmentation, not more speed.
+- **A006_specaugEN** (EN MASK_TIME_PROB 0.15 + MASK_FEATURE_PROB 0.1, seed 42) → **DISCARD**.
+  - 0.7590: −3.0 vs the same seed (P=0.04).
+  - Train UR still reaches 0.95, so heavier masking doesn't cure the overfitting; it just costs signal.
+  - Heavier masking of wav2vec2 inputs hurts emotion cues, which are prosodic and spread out over time.
+- **EN status:** 4 ideas tried, 0 kept (layer sum, WavLM, LR×2, SpecAugment). The baseline EN recipe is strong for a 30-min budget.
+- **A007_bs16EN** (EN batch 16, seed 42) → **DISCARD**.
+  - 0.7639: −2.6 vs the same seed (P=0.06), −1.6 vs the 3-seed mean. Peak memory 6.0 GB.
+- **Caution on "same seed":** once a change alters the training dynamics, the same seed doesn't give a paired comparison. The seed-42 baseline (0.7895) was also the best of the three baseline seeds. Trust the 3-seed mean comparison more.
+  - Against the mean, EN candidates fell in −2.0…+1.1. **Nothing beat the baseline beyond the seed noise (sd 1.5).**
+- **A008_freeze4EN** (EN FREEZE_LAYERS 4, seed 42) → **DISCARD**.
+  - 0.7183: −6.1 vs the 3-seed mean (P=0.001). 150 s/epoch (12 epochs), 56.9M trainable params.
+  - Underfits: dev peaks at only 0.72. The lower layers need adapting for emotion.
+- **Phase A stop rule hit:** 6 consecutive EN discards (A002, A003-EN, A005, A006, A007, A008).
+  - Locked recipe: **EN = baseline wav2vec2-base, LR 3e-5, batch 8; FR = WavLM-base-plus** (commit 9cf965a recipe).
+  - EN ideas left untried: XLS-R-300m (too slow and heavy for a 30-min T4 budget), layer-wise LR decay, unfreezing the CNN.
 
 ## Hypotheses
+- **teachers_v1** (lock run, submitted): recipe_A as of 9cf965a, seed 42, test enabled, checkpoints kept in kernel `mtkd4ser-teachers`.
+
 ## Needs human
