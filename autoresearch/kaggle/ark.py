@@ -345,7 +345,16 @@ def quota(a):
     print(f"{used:.1f} GPU-min ({used / 60:.1f} h) in the last 7 days")
 
 
-def main():
+def parse(p: argparse.ArgumentParser, argv: list | None = None):
+    """Everything after `--` goes to main.py untouched (argparse REMAINDER would swallow ark options)."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    cut = argv.index("--") if "--" in argv else len(argv)
+    a = p.parse_args(argv[:cut])
+    a.main_args = argv[cut + 1:]
+    return a
+
+
+def main(argv: list | None = None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
@@ -356,16 +365,13 @@ def main():
     b.add_argument("--recipe", help="args file (# comments, @@TAG starts a job); phase = A/B from its name")
     b.add_argument("--only", nargs="+", help="run only these @@TAG jobs of the recipe")
     b.add_argument("--extra", default="", help="extra main.py args appended to every job, e.g. '--SEED 43'")
-    b.add_argument("main_args", nargs=argparse.REMAINDER)
     for name in ("submit", "fetch", "show"):
         sub.add_parser(name).add_argument("run")
     sub.add_parser("status")
     sub.add_parser("build-data")
     sub.add_parser("quota")
-    a = p.parse_args()
+    a = parse(p, argv)
     if a.cmd == "build":
-        if a.main_args[:1] == ["--"]:
-            a.main_args = a.main_args[1:]
         if a.recipe:
             a.main_args, a.phase = _read_recipe(a.recipe, a.only, a.extra.split()), _recipe_phase(a.recipe, a.phase)
     {"build": build, "submit": submit, "status": status, "build-data": build_data, "fetch": fetch, "show": show, "quota": quota}[a.cmd](a)

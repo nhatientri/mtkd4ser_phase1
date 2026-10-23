@@ -76,3 +76,13 @@ def test_ark_kernel_offline(tmp_path, monkeypatch):
     assert "test" not in r and r["dev"]["n"] == 16 and "UR_lang_mean" in r["dev"] and r["history"]
     assert not [f for f in os.listdir(os.path.join(work, "ckpt")) if f.endswith(".pth")]
     assert os.path.isfile(os.path.join(work, "run.log"))
+
+
+def test_ark_cli_budget_flag_not_swallowed(tmp_path, monkeypatch):
+    monkeypatch.setattr(ark, "BUILD", str(tmp_path))
+    monkeypatch.setattr(ark, "_settings", lambda: {"username": "u", "kernel_slug": "ar", "teachers_kernel": "t"})
+    monkeypatch.setattr(ark, "_git", lambda *a: "" if a[0] == "status" else "abc1234")
+    ark.main(["build", "r", "--budget", "3", "--", "--PARADIGM", "FT", "--LANGUAGE", "EN"])
+    info = json.load(open(os.path.join(str(tmp_path), "r", "ark.json")))
+    assert info["budget_min"] == 3.0
+    assert info["jobs"] == [["r", ["--PARADIGM", "FT", "--LANGUAGE", "EN", "--TIME_BUDGET_MIN", "3.0"]]]
