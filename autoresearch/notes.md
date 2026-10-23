@@ -69,11 +69,37 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 - **B004_balMTKD / B005_balFT** (BALANCE_LANG 1, seed 42) → **DISCARD both**.
   - MTKD 0.6620 (−2.1 vs the B002 mean); FT 0.6612. FR drops to 0.615 in both.
   - Oversampling 336 FR clips with replacement overfits FR. Under balancing, KD vs FT is +0.1, so KD still adds nothing.
+- **B006_confidence / B007_uniform** (seed 42) → **DISCARD both**.
+  - confidence 0.6726 (−1.0 vs the B002 mean, P=0.28); uniform 0.6736 (−0.9, P=0.28).
+  - The confidence router ends up near-uniform (EN 0.53 / FR 0.47). Each teacher is confident even on the other language's clips, so confidence doesn't identify the right teacher.
+  - **Research finding:** the language oracle ≥ cross-lingual mixing for this student. Mixing costs about 1 pt (within noise but consistent).
+- **Phase B tally:** every KD variant so far is within ±1 pt of FT-only. Suspected bottleneck: student capacity (DistilHuBERT has 2 layers).
+- **B008_w2vL3 / B009_w2vL3FT** (wav2vec2-base L3 student, 30.8M, seed 42) → **DISCARD**.
+  - MTKD 0.6469 (−3.6 vs the DistilHuBERT B002 mean); FT 0.6386; KD effect +0.8 (noise).
+  - A truncated wav2vec2 is a worse small student than DistilHuBERT, which was itself distilled to work at 2 layers. Capacity isn't the bottleneck.
+- **B010/B011** (student LR 1e-4, MTKD and FT, 3 seeds each) → **DISCARD** (keep rule not met).
+  - MTKD 0.7003/0.6829/0.6869 = **0.6900**; FT 0.6810/0.6802/0.6790 = 0.6801. Seed 42 was lucky.
+  - MTKD LR 1e-4 vs MTKD LR 5e-5: +0.7 (CI [−1.6, +3.1], P=0.73).
+  - **KD effect at LR 1e-4 (MTKD vs FT twin): +1.0 (CI [−1.2, +3.3], P=0.82).** The FT twin overfits (train UR 0.995) and KD seems to regularise it.
+  - This is the most promising lead, but it isn't significant with 3 seeds.
+- **Phase B stop rule hit:** 6 consecutive discards (B003, B004, B006, B007, B008, B010).
+
+## Final summary (2026-10-24)
+- **Teachers (tag teachers-v1):**
+  - EN wav2vec2-base: dev 0.752, test UR 0.682.
+  - FR WavLM-base-plus: dev 0.875, test UR 0.833. +9.0 pt dev vs wav2vec2-base, CI [+1.0, +17.1].
+- **Student (DistilHuBERT, 23.7M, 4× smaller), dev UR_lang_mean:**
+  - FT-only: 0.680.
+  - MTKD (language routing, λ 0.25, T 5, LR 5e-5): 0.683, the recipe kept.
+  - MTKD with LR 1e-4: 0.690 (best mean, not significant).
+- **Routing:** language (0.683) ≥ uniform (0.674) ≈ confidence (0.673). The confidence router can't tell the right teacher apart, because both teachers are confident on every clip.
+- **What didn't help:**
+  - EN teacher: layer sum, LR×2, SpecAugment, batch 16, freezing.
+  - Student: λ 0.5, language balancing (FR overfits), wav2vec2-L3 as the student.
+- **Main limitation:** the teachers' logits are computed on clips the teachers were trained on (train acc ≈ 90%, max-prob ≈ 0.95), so the soft labels carry little extra information.
+  - Next step (needs a human decision): out-of-fold teacher logits, i.e. teachers trained on K-fold splits of the train set, so each clip's soft label comes from a teacher that never saw it. Cost: about 4–5 extra teacher trainings.
+- **Not done yet:** the cross-fold check (other IEMOCAP sessions / CaFE folds). It needs CaFE folds 2–6 uploaded and per-fold teachers, about 9 GPU-h.
 
 ## Hypotheses
-
-- **B006_confidence** (lane 1) + **B007_uniform** (lane 2): `--ROUTING confidence` (CONF_TAU 0.1) and `--ROUTING uniform`, seed 42.
-  - Why: this is the core MTKD question. Does letting each clip draw on both teachers (cross-lingual soft labels) beat the language oracle?
-  - Compare vs B002 (language), 3-seed mean 0.6829.
 
 ## Needs human
