@@ -94,3 +94,10 @@ def test_ark_cli_budget_flag_not_swallowed(tmp_path, monkeypatch):
     info = json.load(open(os.path.join(str(tmp_path), "r", "ark.json")))
     assert info["budget_min"] == 3.0
     assert info["jobs"] == [["r", ["--PARADIGM", "FT", "--LANGUAGE", "EN", "--TIME_BUDGET_MIN", "3.0"]]]
+
+
+def test_datasets_torchvision_path_disabled():
+    """Kaggle crash: datasets' numpy formatter imported torchvision.io.VideoReader (removed upstream)."""
+    import datasets.config
+    import mtkd4ser  # noqa: F401
+    assert datasets.config.TORCHVISION_AVAILABLE is False
