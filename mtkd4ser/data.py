@@ -202,12 +202,19 @@ def prepare_features(ds: DatasetDict, max_duration: float = 20.0, num_proc: int 
             "idx": list(indices),
         }
 
+    # datasets writes map() caches next to the source Arrow files; MTKD_CACHE_DIR redirects them
+    # for read-only data (Kaggle mounts /kaggle/input read-only).
+    cache_dir = os.environ.get("MTKD_CACHE_DIR")
     out = {}
     for split in ds.keys():
         d = ds[split]
+        cache = None
+        if cache_dir:
+            os.makedirs(cache_dir, exist_ok=True)
+            cache = os.path.join(cache_dir, f"decode_{d._fingerprint}_{int(max_duration * 1000)}.arrow")
         out[split] = d.map(
             _decode, batched=True, batch_size=64, with_indices=True,
             remove_columns=[c for c in d.column_names if c not in ("label", "language_id", "speaker_id")],
-            num_proc=num_proc, desc=f"decode {split}",
+            num_proc=num_proc, desc=f"decode {split}", cache_file_name=cache,
         )
     return DatasetDict(out)

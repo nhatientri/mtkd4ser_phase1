@@ -86,7 +86,8 @@ def _resolve(a):
         raise FileNotFoundError(a)
     return hits[0]
 
-env = dict(os.environ, MTKD_DATA_DIR=f"{WORK}/data", WANDB_MODE="disabled", PYTHONUNBUFFERED="1")
+env = dict(os.environ, MTKD_DATA_DIR=f"{WORK}/data", MTKD_CACHE_DIR="/tmp/mtkd_cache",  # input is read-only
+           WANDB_MODE="disabled", PYTHONUNBUFFERED="1")
 codes = {}
 with open(f"{WORK}/run.log", "w") as log:
     for run, args in JOBS:

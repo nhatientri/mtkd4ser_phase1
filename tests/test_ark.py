@@ -56,6 +56,10 @@ def test_ark_kernel_offline(tmp_path, monkeypatch):
     shutil.copytree(os.path.join(data, "hf_datasets", "iemocap_session1"),
                     os.path.join(root, "input", "arrow", "iemocap_session1"))
     shutil.make_archive(os.path.join(root, "input", "arrow", "cafe"), "zip", os.path.join(data, "hf_datasets", "cafe"))
+    for d, _, files in os.walk(os.path.join(root, "input")):   # Kaggle mounts inputs read-only
+        for f in files:
+            os.chmod(os.path.join(d, f), 0o444)
+        os.chmod(d, 0o555)
     backbone = os.path.join(tmp, "tiny")
     _make_tiny_backbone(backbone)
     common = ["--BACKBONE", backbone, "--N_EPOCHS", "1", "--BATCH_SIZE", "4", "--NUM_WORKERS", "0"]
@@ -69,6 +73,7 @@ def test_ark_kernel_offline(tmp_path, monkeypatch):
     for lang in ("EN", "FR"):
         assert os.path.isfile(os.path.join(work, "ckpt", f"teachers_{lang}.pth"))
         assert "test" in json.load(open(os.path.join(work, "ckpt", "results", f"teachers_{lang}.json")))
+    os.chmod(os.path.join(root, "input"), 0o755)
     shutil.copytree(os.path.join(work, "ckpt"), os.path.join(root, "input", "teachers"))
 
     # 2) MTKD experiment: teachers via @teachers/, SKIP_TEST, checkpoints removed
