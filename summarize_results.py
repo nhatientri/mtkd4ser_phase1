@@ -38,6 +38,7 @@ def load(save_dir: str) -> pd.DataFrame:
             "seed": c.get("SEED"),
             "fold": f"S{c.get('SESSION')}F{c.get('CAFE_FOLD')}",
             "params_M": r.get("params_total", 0) / 1e6,
+            "dev_select": r.get("best_dev_select"),
             "test_UR": t.get("UR"),
             "test_UR_en": t.get("UR_en"),
             "test_UR_fr": t.get("UR_fr"),

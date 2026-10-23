@@ -1,0 +1,7 @@
+# Phase B – MTKD student recipe. Teachers come from the locked kernel (run name teachers_v1).
+# MAX_DURATION and the teacher checkpoints are fixed for the whole phase.
+@@MTKD --PARADIGM MTKD --LINGUALITY Multilingual --SESSION 1 --CAFE_FOLD 1 --TIME_BUDGET_MIN 15
+       --ROUTING language --LAMBDA_KD 0.25 --TEMPERATURE 5.0
+       --TEACHER_EN_CKPT @teachers/teachers_v1_EN.pth --TEACHER_FR_CKPT @teachers/teachers_v1_FR.pth
+       --BACKBONE ntu-spml/distilhubert --LEARNING_RATE 5e-5 --BATCH_SIZE 8 --ACCUM_STEPS 1
+       --WARMUP_RATIO 0.1 --WEIGHT_DECAY 0.01 --BALANCE_LANG 0 --MAX_DURATION 20 --N_EPOCHS 100 --PATIENCE 100

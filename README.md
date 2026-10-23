@@ -144,6 +144,20 @@ following the clock instead of `N_EPOCHS` (fixed-compute comparisons, see `chang
   `colab exec -s mtkd -f script.py`, `colab stop -s mtkd`. To authenticate the CLI, run
   `gcloud auth application-default login` with the scopes listed in `colab skill`.
 
+### Cloud autoresearch on Kaggle
+An agent (Claude Code) can improve the recipe on its own, following Karpathy's *autoresearch* loop: change one thing, run a fixed-time training on a Kaggle T4, keep the change only if dev improves (checked over several seeds), and repeat. Teachers are tuned first (phase A), locked, and then the MTKD student is tuned (phase B). The agent never sees test metrics: it passes `--SKIP_TEST 1`, so the results JSON holds only dev metrics, per-epoch `history`, the dev confusion matrix and per-clip predictions.
+
+- **Protocol:** `autoresearch/program.md`.
+- **Recipes:** `autoresearch/recipe_*.args`.
+- **Journal:** `autoresearch/notes.md`.
+- **Runner:** `autoresearch/kaggle/ark.py`. It runs `build`, `submit`, `status`, `fetch`, `show` and `quota`. It packs the committed code into one Kaggle script, so there's no GitHub push per experiment.
+- **Seed and bootstrap check:** `autoresearch/rigor.py`.
+- **One-time setup:**
+  1. Run `pip install kaggle` and create an API token at `~/.kaggle/kaggle.json`.
+  2. Fill in `autoresearch/kaggle/settings.json`.
+  3. Upload `data/hf_datasets/` as a **private** Kaggle dataset.
+- **Background:** see `changes/CHANGE8.md`.
+
 ---
 
 ## Experiment Monitoring

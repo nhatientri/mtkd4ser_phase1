@@ -137,6 +137,14 @@ def test_pipeline_end_to_end(env):
     assert "Time budget of" in out
     assert _results(env, "budget_run")["efficiency"]["epochs_run"] < 50
 
+    # autoresearch mode: dev metrics + per-epoch history, the test split is never evaluated
+    out = _run(env, "--PARADIGM", "FT", "--LANGUAGE", "FR", "--RUN_NAME", "skip_test_run",
+               "--N_EPOCHS", "2", "--SKIP_TEST", "1")
+    assert "=== TEST" not in out and "=== DEV" in out
+    r = _results(env, "skip_test_run")
+    assert "test" not in r and "UR" in r["dev"] and len(r["history"]) == 2
+    assert len(r["dev_predictions"]["y_pred"]) == r["dev"]["n"]
+
     # resume of a finished run → no training, just test
     _run(env, "--PARADIGM", "FT", "--LANGUAGE", "EN", "--RESUME", "1")
 

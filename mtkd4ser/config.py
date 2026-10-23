@@ -41,6 +41,7 @@ class Config:
     BALANCE_LANG: int = 0                   # 1 = sample EN and FR equally often (multilingual)
     PATIENCE: int = 5
     TIME_BUDGET_MIN: float = 0.0            # >0 = stop after this many minutes of training; LR follows time
+    SKIP_TEST: int = 0                      # 1 = never evaluate test; results JSON gets dev metrics + predictions (autoresearch)
     SELECT_METRIC: str = "auto"             # auto = UR_lang_mean if dev has >1 language, else UR
     SEED: int = 42
 
@@ -81,7 +82,7 @@ CHOICES = {
     "LINGUALITY": ["Monolingual", "Multilingual"],
     "ROUTING": ["language", "uniform", "cosine", "confidence"],
     "SELECT_METRIC": ["auto", "UR", "UR_lang_mean", "WR"],
-    "TRAINING": [0, 1], "AMP": [0, 1], "BALANCE_LANG": [0, 1], "RESUME": [0, 1],
+    "TRAINING": [0, 1], "AMP": [0, 1], "SKIP_TEST": [0, 1], "BALANCE_LANG": [0, 1], "RESUME": [0, 1],
     "SAVE_ALL_EPOCHS": [0, 1], "USE_WANDB": [0, 1], "WANDB_LOG_MODEL": [0, 1],
 }
 

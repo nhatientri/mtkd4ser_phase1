@@ -21,6 +21,7 @@ import time
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, WeightedRandomSampler
+from sklearn.metrics import confusion_matrix
 from tqdm import tqdm
 from transformers import get_linear_schedule_with_warmup
 
@@ -338,6 +339,7 @@ class Trainer:
         start_epoch, best, no_improve = self._try_resume()
         best_epoch = None
         epoch_secs, epoch_samples, peak_mb = [], [], 0.0
+        history = []  # per-epoch train/dev metrics, saved in the results JSON
         print(f"[train] {self.name} | params total={self.model.num_parameters()/1e6:.1f}M "
               f"trainable={self.model.num_parameters(True)/1e6:.1f}M | select on dev {self.select_key}")
 
@@ -376,6 +378,9 @@ class Trainer:
             if peak_mb:
                 log["mem/peak_mb"] = peak_mb
             self._log(log, epoch)
+            history.append({"epoch": epoch, "lr": log["lr"], "sec": secs,
+                            "train": {k: v for k, v in tr.items() if not k.startswith("_")},
+                            "dev": {k: v for k, v in va.items() if not k.startswith("_")}})
 
             payload = self._payload(epoch, va, best, no_improve, is_best)
             torch.save(payload, self.last_path)
@@ -410,7 +415,48 @@ class Trainer:
             best_epoch = ckpt.get("epoch", best_epoch)
         else:
             print(f"[warn] no best checkpoint at {self.best_path}; testing the current weights.")
-        self.test(extra={"best_dev_select": best, "best_epoch": best_epoch, "efficiency": efficiency})
+        extra = {"best_dev_select": best, "best_epoch": best_epoch, "efficiency": efficiency, "history": history}
+        if cfg.SKIP_TEST:
+            self.dev_results(extra)
+        else:
+            self.test(extra=extra)
+
+    def _results_header(self, ckpt_path: str | None = None) -> dict:
+        return {
+            "run_name": os.path.splitext(os.path.basename(self.results_path))[0],
+            "config": self.cfg.to_dict(),
+            "checkpoint": ckpt_path or self.best_path,
+            "model_config": self.model.model_config,
+            "params_total": self.model.num_parameters(),
+            "params_trainable": self.model.num_parameters(True),
+            "device": torch.cuda.get_device_name(0) if self.device.type == "cuda" else self.device.type,
+        }
+
+    def _write_results(self, results: dict):
+        ensure_dir(self.results_path)
+        with open(self.results_path, "w") as f:
+            json.dump(results, f, indent=2)
+        print(f"[results] {self.results_path}")
+
+    def dev_results(self, extra: dict):
+        """
+        SKIP_TEST=1 (autoresearch): re-score the best checkpoint on dev and save dev metrics, the dev
+        confusion matrix and per-clip dev predictions (for seed bootstraps). The test split is never run.
+        """
+        va = self.evaluate(self.dev_loader, "Dev (best)")
+        print(f"\n=== DEV (best checkpoint)  {self.name} ===")
+        print(f"{self.select_key}={va[self.select_key]:.4f}  UR={va['UR']:.4f}  WR={va['WR']:.4f}  (n={va['n']})")
+        print_confusion(np.asarray(va["_y_true"]), np.asarray(va["_y_pred"]), LABELS, "Dev, all languages")
+        results = {
+            **self._results_header(),
+            "dev": {k: v for k, v in va.items() if not k.startswith("_")},
+            "dev_confusion": confusion_matrix(va["_y_true"], va["_y_pred"], labels=list(range(NUM_CLASSES))).tolist(),
+            "dev_predictions": {"y_true": va["_y_true"], "y_pred": va["_y_pred"], "language_id": va["_langs"]},
+            **extra,
+        }
+        self._write_results(results)
+        self._close_logs()
+        return results
 
     def test(self, extra: dict | None = None, ckpt_path: str | None = None):
         if ckpt_path:  # evaluation-only: never overwrite the training run's results file
@@ -439,21 +485,12 @@ class Trainer:
 
         test_metrics = {k: v for k, v in te.items() if not k.startswith("_")}
         results = {
-            "run_name": os.path.splitext(os.path.basename(self.results_path))[0],
-            "config": self.cfg.to_dict(),
-            "checkpoint": ckpt_path or self.best_path,
-            "model_config": self.model.model_config,
-            "params_total": self.model.num_parameters(),
-            "params_trainable": self.model.num_parameters(True),
+            **self._results_header(ckpt_path),
             "test": test_metrics,
             "test_ms_per_clip": 1000.0 * test_secs / max(te["n"], 1),
-            "device": torch.cuda.get_device_name(0) if self.device.type == "cuda" else self.device.type,
             **(extra or {}),
         }
-        ensure_dir(self.results_path)
-        with open(self.results_path, "w") as f:
-            json.dump(results, f, indent=2)
-        print(f"[results] {self.results_path}")
+        self._write_results(results)
 
         if self.wandb_run is not None:
             log_test(self.wandb_run, te["UR"], te["WR"], te["acc"], te["loss"],

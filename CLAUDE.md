@@ -53,5 +53,6 @@ Data prep (`data_prep/`): `reformat_datasets.py` (raw audio → 16 kHz, 4 classe
 
 ## Repo notes
 
-- `changes/CHANGE1.md`–`CHANGE6.md` record design decisions and bugs that were fixed. Add a new `changes/CHANGE<N>.md` for each significant change. Read `changes/CHANGE5.md` before changing routing, padding, resume logic or run naming.
+- `changes/CHANGE1.md`–`CHANGE8.md` record design decisions and bugs that were fixed. Add a new `changes/CHANGE<N>.md` for each significant change. Read `changes/CHANGE5.md` before changing routing, padding, resume logic or run naming.
 - `SAVE_DIR` defaults to `/content/checkpoints` when `/content` exists (Colab) and to `./checkpoints` otherwise. `data/` and checkpoints are gitignored.
+- `autoresearch/` holds the Kaggle autoresearch loop (CHANGE8). `program.md` is the agent protocol, `kaggle/ark.py` builds, submits and fetches Kaggle GPU kernels, and `rigor.py` is the seed-bootstrap keep check. Experiments pass `--SKIP_TEST 1`, so the loop only sees dev metrics. `tests/test_ark.py` runs the generated kernel offline. If you change the CLI or the results JSON, update that test as well.

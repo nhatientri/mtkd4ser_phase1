@@ -65,3 +65,11 @@ Thumbs.db
 pyrefly.toml
 *.sublime-project
 *.sublime-workspace
+
+# ==============================================================================
+# autoresearch (Kaggle runner outputs)
+# ==============================================================================
+autoresearch/build/
+autoresearch/runs/
+autoresearch/results.tsv
+autoresearch/quota.tsv
