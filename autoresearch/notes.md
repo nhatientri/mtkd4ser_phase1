@@ -4,7 +4,8 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 
 ## Current best
 - Phase A EN: 0.7796 dev UR (A001 baseline, 3-seed mean, sd 0.015). JSONs in runs/A001_baseline.
-- Phase A FR: 0.7569 dev UR (A001 baseline, 3-seed mean, sd 0.006)
+- Phase A FR: **0.8472** dev UR, WavLM-base-plus (A003 s42 + A004 s43/s44; mean of 0.833/0.833/0.875). Commit 5140199.
+  - Previous: 0.7569 with wav2vec2-base (A001).
 - Phase B: —
 
 ## Learnings
@@ -29,10 +30,12 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - FR 0.7292: −2.8.
   - Conclusion: last-layer pooling isn't the bottleneck for wav2vec2-base here.
 - **Protocol note:** screen against the **same-seed** baseline as well as the 3-seed mean. Seed noise on EN dev is ±1.5 pt, so a gain against the mean alone can be pure seed luck.
+- **A003_wavlm** (WavLM-base-plus for both languages, seed 42):
+  - **EN 0.7433, −4.6 vs the same seed (P=0.009) → discard for EN.** WavLM is 257 s/epoch and peaks at 13.5 GB (tight on a T4). Dev peaked at epoch 5 and then fell.
+  - **FR 0.8333, +7.3.** Neutral is now 10/12 correct (was 6–7).
+- **A004_wavlmFR** (FR-only seeds 43/44): 0.833 and 0.875. 3v3 bootstrap +9.0 pt, CI [+1.0, +17.1] → **KEEP: the FR teacher is now WavLM-base-plus.**
+  - WavLM FR peaks later (epoch 21–34, vs 8–18 for wav2vec2). The 10-min budget is still enough.
+- **Lesson:** the best backbone differs per language here. EN (IEMOCAP, conversational) prefers wav2vec2-base under a 30-min budget. FR (CaFE, acted) prefers WavLM.
 
 ## Hypotheses
-- **A003_wavlm** (submitted): `--BACKBONE microsoft/wavlm-base-plus` for EN and FR, everything else baseline.
-  - Why: same size as wav2vec2-base (95M), but pretrained with denoising and on 94k h of mixed data. It is clearly stronger on SUPERB emotion recognition (about 68.7 vs 63.4, from memory).
-  - Expected: +2–4 pt EN; FR is unclear (English-only pretraining).
-
 ## Needs human
