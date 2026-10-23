@@ -155,7 +155,8 @@ An agent (Claude Code) can improve the recipe on its own, following Karpathy's *
 - **One-time setup:**
   1. Run `pip install kaggle`, then save your token to `~/.kaggle/access_token` (or run `kaggle auth login`).
   2. Fill in `username` in `autoresearch/kaggle/settings.json`.
-  3. Run `ark.py build-data && ark.py submit data`. This is a one-time **CPU** kernel that copies the private HF dataset into Kaggle. It needs the Kaggle Secret `HF_TOKEN` attached to it. Every GPU kernel then attaches its output.
+  3. Upload the data as a **private** Kaggle dataset: `kaggle datasets create -p data/hf_datasets -r zip --ignore-patterns combined`, with a `dataset-metadata.json` in that folder. Set `"dataset"` in `settings.json`.
+     - Alternative: `ark.py build-data`, a CPU kernel that pulls from HF. It only works when the version is saved from the Kaggle editor, because CLI-pushed versions can't see the `HF_TOKEN` secret.
 - **Background:** see `changes/CHANGE8.md`.
 
 ---

@@ -52,7 +52,10 @@ def test_ark_kernel_offline(tmp_path, monkeypatch):
     data = os.path.join(tmp, "data")
     _make_data(data)
     os.makedirs(os.path.join(root, "input"))
-    shutil.copytree(os.path.join(data, "hf_datasets"), os.path.join(root, "input", "arrow"))
+    # Kaggle may store uploaded folders extracted or as archives: one of each, the zip without a top folder
+    shutil.copytree(os.path.join(data, "hf_datasets", "iemocap_session1"),
+                    os.path.join(root, "input", "arrow", "iemocap_session1"))
+    shutil.make_archive(os.path.join(root, "input", "arrow", "cafe"), "zip", os.path.join(data, "hf_datasets", "cafe"))
     backbone = os.path.join(tmp, "tiny")
     _make_tiny_backbone(backbone)
     common = ["--BACKBONE", backbone, "--N_EPOCHS", "1", "--BATCH_SIZE", "4", "--NUM_WORKERS", "0"]

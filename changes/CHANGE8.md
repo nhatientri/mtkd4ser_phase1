@@ -49,6 +49,8 @@ Kaggle runs headless batch jobs (`kaggle kernels push`, `status`, `output`) and 
 - Every GPU kernel attaches that kernel's output through `kernel_sources`.
 - Result: no GPU time is spent on downloads, nothing is uploaded from the Mac, and the HF token lives in one Kaggle Secret.
 - A Kaggle dataset still works if `"dataset"` is set in `settings.json`.
+- **In practice we upload the Arrow data from the Mac** as the private dataset `ngnghung/mtkd4ser-phase1-arrow`. Kaggle Secrets aren't visible to kernel versions pushed from the CLI, so the HF data kernel would need a manual Save Version in the editor.
+- `run.py` accepts uploaded folders whether they arrive extracted or as zips, with or without a top folder.
 - CaFE folds 2–6 aren't on HF yet. They're needed only for the cross-fold check.
 
 **Other commands**

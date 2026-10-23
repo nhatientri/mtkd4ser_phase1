@@ -66,8 +66,15 @@ for marker in glob.glob(f"{INPUT}/**/dataset_dict.json", recursive=True):
         os.symlink(d, os.path.join(DATA, os.path.basename(d)))
 for arc in glob.glob(f"{INPUT}/**/*.zip", recursive=True) + glob.glob(f"{INPUT}/**/*.tar", recursive=True):
     name = os.path.basename(arc).rsplit(".", 1)[0]
-    if not os.path.exists(os.path.join(DATA, name)):
-        shutil.unpack_archive(arc, DATA)
+    if os.path.exists(os.path.join(DATA, name)):
+        continue
+    tmp = f"{WORK}/data/_unpack/{name}"
+    shutil.unpack_archive(arc, tmp)
+    for marker in glob.glob(f"{tmp}/**/dataset_dict.json", recursive=True):  # with or without a top folder
+        d = os.path.dirname(marker)
+        dst = os.path.join(DATA, name if d == tmp else os.path.basename(d))
+        if not os.path.exists(dst):
+            os.symlink(d, dst)
 print("[ark] datasets:", sorted(os.listdir(DATA)), flush=True)
 
 # --- teachers: @teachers/<file> -> attached teachers kernel output
