@@ -44,6 +44,13 @@ Kaggle runs headless batch jobs (`kaggle kernels push`, `status`, `output`) and 
 - W&B is off, and tqdm noise is stripped from `run.log`.
 - Experiment runs delete their `.pth` files. Lock runs (`--lock`) keep their checkpoints and run test.
 
+**Data**
+- `build-data` creates a one-time **CPU** kernel (`mtkd4ser-data`). It runs `load_dataset` on the private HF repo for `iemocap_session1–5` and `cafe`, using the Kaggle Secret `HF_TOKEN`, then `save_to_disk`s the result.
+- Every GPU kernel attaches that kernel's output through `kernel_sources`.
+- Result: no GPU time is spent on downloads, nothing is uploaded from the Mac, and the HF token lives in one Kaggle Secret.
+- A Kaggle dataset still works if `"dataset"` is set in `settings.json`.
+- CaFE folds 2–6 aren't on HF yet. They're needed only for the cross-fold check.
+
 **Other commands**
 - `submit` pushes with `--accelerator NvidiaTeslaT4` and a hard `--timeout` (training budget + 25 min per job).
 - `fetch` downloads only `*.json` / `*.log`, logs GPU minutes to `quota.tsv` and prints the summary.
@@ -79,5 +86,5 @@ Data, splits, metrics, evaluation, checkpoint format, tests and the runner are f
 
 ## Not done yet
 
-- Kaggle account, token, `settings.json` and the private dataset upload: one-time steps for the user.
+- Kaggle account, token, `settings.json` and the Kaggle Secret `HF_TOKEN`: one-time steps for the user.
 - The first Kaggle smoke kernel, which measures the real overhead per kernel.

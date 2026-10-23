@@ -46,7 +46,7 @@ def test_ark_kernel_offline(tmp_path, monkeypatch):
         pytest.skip("needs the git repo")
     tmp = str(tmp_path)
     monkeypatch.setattr(ark, "BUILD", os.path.join(tmp, "build"))
-    monkeypatch.setattr(ark, "_settings", lambda: {"username": "u", "dataset": "u/d",
+    monkeypatch.setattr(ark, "_settings", lambda: {"username": "u", "data_kernel": "data",
                                                    "kernel_slug": "ar", "teachers_kernel": "teachers"})
     root = os.path.join(tmp, "kaggle")
     data = os.path.join(tmp, "data")

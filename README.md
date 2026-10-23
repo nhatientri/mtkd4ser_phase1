@@ -153,9 +153,9 @@ An agent (Claude Code) can improve the recipe on its own, following Karpathy's *
 - **Runner:** `autoresearch/kaggle/ark.py`. It runs `build`, `submit`, `status`, `fetch`, `show` and `quota`. It packs the committed code into one Kaggle script, so there's no GitHub push per experiment.
 - **Seed and bootstrap check:** `autoresearch/rigor.py`.
 - **One-time setup:**
-  1. Run `pip install kaggle` and create an API token at `~/.kaggle/kaggle.json`.
-  2. Fill in `autoresearch/kaggle/settings.json`.
-  3. Upload `data/hf_datasets/` as a **private** Kaggle dataset.
+  1. Run `pip install kaggle`, then save your token to `~/.kaggle/access_token` (or run `kaggle auth login`).
+  2. Fill in `username` in `autoresearch/kaggle/settings.json`.
+  3. Run `ark.py build-data && ark.py submit data`. This is a one-time **CPU** kernel that copies the private HF dataset into Kaggle. It needs the Kaggle Secret `HF_TOKEN` attached to it. Every GPU kernel then attaches its output.
 - **Background:** see `changes/CHANGE8.md`.
 
 ---

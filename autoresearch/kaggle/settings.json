@@ -1,6 +1,7 @@
 {
   "username": "<kaggle-username>",
-  "dataset": "<kaggle-username>/mtkd4ser-phase1-arrow",
+  "hf_dataset_repo": "ngunghoc/mtkd4ser-phase1",
+  "data_kernel": "mtkd4ser-data",
   "kernel_slug": "mtkd4ser-ar",
   "teachers_kernel": "mtkd4ser-teachers"
 }
