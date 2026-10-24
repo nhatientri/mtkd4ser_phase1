@@ -110,8 +110,18 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - **Why:** OOF own-language train accuracy is EN 0.680 and FR 0.774, but mean max-prob stays 0.964 / 0.948. The OOF teachers are overconfident and wrong on about a third of the EN clips, so KD transfers confident errors.
   - **The real ceiling:** the EN teacher's accuracy on unseen speakers (about 0.68–0.75) is barely above the DistilHuBERT student's own EN (about 0.70), so there is little to distil. Further KD gains need a stronger EN teacher, not a better distillation trick.
   - B012_oof (OOF + LR 5e-5) crashed on the Kaggle side (ERROR with an empty log) and was not rerun, to save quota for the cross-fold check.
-- **Next: cross-fold check** (S2F2..S5F5 plus S1F1, seed 42, test enabled).
-  - Per fold: teachers (EN wav2vec2-base, FR WavLM), then the students FT (5e-5), MTKD (5e-5) and MTKD (1e-4).
-  - Kernels: `mtkd4ser-teachers-f{k}` and `mtkd4ser-cv-f{k}`.
+- **Cross-fold check DONE** (2026-10-24; seed 42, test enabled, 5 folds S{k}F{k}). Full table: `autoresearch/crossfold_report.txt`.
+  - Teachers, test UR:
+    - EN wav2vec2-base 0.682/0.750/0.675/0.635/0.712, mean **0.691**.
+    - FR WavLM 0.833/0.625/0.615/0.906/0.646, mean **0.725**.
+  - Students (DistilHuBERT), test UR_lang_mean:
+    - **FT 0.629 ± 0.078.**
+    - **MTKD 0.629 ± 0.070.**
+    - Δ = **+0.0 pt**, fold-bootstrap CI [−4.6, +3.5]; MTKD better on 3/5 folds.
+  - By language:
+    - EN: FT 0.615 → MTKD **0.632** (+1.7; better on 3/5, worse by ≤0.2 on the other 2).
+    - FR: FT 0.642 → MTKD 0.625 (−1.7, std 0.13 because each fold has only 2 FR test speakers).
+  - **Conclusion:** with these teachers, MTKD doesn't improve the 4×-smaller multilingual student on average. There is a small, fairly consistent EN gain. FR is dominated by fold/speaker variance.
+  - The single-fold dev results (S1F1) overstated FR effects: the FR dev→test gap is up to 0.3.
 
 ## Needs human

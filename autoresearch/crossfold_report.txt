@@ -1,0 +1,16 @@
+fold         FT UR_lang_mean              FT UR_en              FT UR_fr     MTKD UR_lang_mean            MTKD UR_en            MTKD UR_fr   Δ lang_mean
+S1F1                  0.6926                0.6561                0.7292                0.7336                0.6547                0.8125         +4.1
+S2F2                  0.7052                0.6292                0.7812                0.6155                0.6477                0.5833         -9.0
+S3F3                  0.5303                0.5710                0.4896                0.5732                0.6151                0.5312         +4.3
+S4F4                  0.6492                0.6005                0.6979                0.6586                0.5984                0.7188         +0.9
+S5F5                  0.5649                0.6195                0.5104                0.5616                0.6441                0.4792         -0.3
+------------------------------------------------------------------------------------------------------------------------------------------------------
+FT    UR_lang_mean  mean=0.6285  std=0.0776  (n=5 folds)
+FT    UR_en         mean=0.6153  std=0.0318  (n=5 folds)
+FT    UR_fr         mean=0.6417  std=0.1329  (n=5 folds)
+FT    WR            mean=0.6068  std=0.0265  (n=5 folds)
+MTKD  UR_lang_mean  mean=0.6285  std=0.0701  (n=5 folds)
+MTKD  UR_en         mean=0.6320  std=0.0241  (n=5 folds)
+MTKD  UR_fr         mean=0.6250  std=0.1376  (n=5 folds)
+MTKD  WR            mean=0.6172  std=0.0105  (n=5 folds)
+Δ(MTKD−FT) UR_lang_mean: mean +0.00 pt, std 5.40, folds better 3/5, fold-bootstrap 95% CI [-4.59, +3.54]
