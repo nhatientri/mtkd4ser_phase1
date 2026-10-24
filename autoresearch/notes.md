@@ -102,11 +102,16 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 
 ## Hypotheses
 
-- **OOF teachers** (user-approved next step, CHANGE9):
-  - Kernels `mtkd4ser-teachers-oof-en` (4 × EN wav2vec2-base, 30 min each) and `-oof-fr` (4 × FR WavLM, 10 min each).
-  - OOF_K=4: each teacher leaves out one speaker group of its train split.
-  - Then B012 (MTKD with OOF teachers, LR 5e-5) and B013 (OOF, LR 1e-4), 3 seeds each. Compare vs B002/B010 (same student, non-OOF teachers) and the FT twins.
-  - Expected: the OOF teachers' train-set accuracy drops from about 0.90 to about 0.70, giving softer and more informative targets. If KD helps, MTKD should beat FT by more than the earlier +0.3/+1.0.
-  - After that: the cross-fold check (S2F2..S5F5).
+- **OOF teachers** (CHANGE9; kernels `mtkd4ser-teachers-oof-en/-fr`):
+  - EN dev 0.746/0.753/0.754/0.767 (mean 0.755, same as the full teacher). FR 0.844/0.740/0.771/0.802 (mean 0.789).
+  - **B013_oofLR** (OOF + LR 1e-4, 3 seeds) → **DISCARD**:
+    - 0.673/0.679/0.671 = 0.6744.
+    - −1.6 vs the non-OOF B010 (P=0.11), −0.6 vs the FT twin.
+  - **Why:** OOF own-language train accuracy is EN 0.680 and FR 0.774, but mean max-prob stays 0.964 / 0.948. The OOF teachers are overconfident and wrong on about a third of the EN clips, so KD transfers confident errors.
+  - **The real ceiling:** the EN teacher's accuracy on unseen speakers (about 0.68–0.75) is barely above the DistilHuBERT student's own EN (about 0.70), so there is little to distil. Further KD gains need a stronger EN teacher, not a better distillation trick.
+  - B012_oof (OOF + LR 5e-5) crashed on the Kaggle side (ERROR with an empty log) and was not rerun, to save quota for the cross-fold check.
+- **Next: cross-fold check** (S2F2..S5F5 plus S1F1, seed 42, test enabled).
+  - Per fold: teachers (EN wav2vec2-base, FR WavLM), then the students FT (5e-5), MTKD (5e-5) and MTKD (1e-4).
+  - Kernels: `mtkd4ser-teachers-f{k}` and `mtkd4ser-cv-f{k}`.
 
 ## Needs human
