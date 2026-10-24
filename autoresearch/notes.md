@@ -102,4 +102,11 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 
 ## Hypotheses
 
+- **OOF teachers** (user-approved next step, CHANGE9):
+  - Kernels `mtkd4ser-teachers-oof-en` (4 × EN wav2vec2-base, 30 min each) and `-oof-fr` (4 × FR WavLM, 10 min each).
+  - OOF_K=4: each teacher leaves out one speaker group of its train split.
+  - Then B012 (MTKD with OOF teachers, LR 5e-5) and B013 (OOF, LR 1e-4), 3 seeds each. Compare vs B002/B010 (same student, non-OOF teachers) and the FT twins.
+  - Expected: the OOF teachers' train-set accuracy drops from about 0.90 to about 0.70, giving softer and more informative targets. If KD helps, MTKD should beat FT by more than the earlier +0.3/+1.0.
+  - After that: the cross-fold check (S2F2..S5F5).
+
 ## Needs human
