@@ -243,7 +243,7 @@ def build(a, ref: str = "HEAD"):
         "id": f"{s['username']}/{slug}", "title": slug, "code_file": "run.py",
         "language": "python", "kernel_type": "script", "is_private": True,
         "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaTeslaT4",
-        "dataset_sources": [s["dataset"]] if s.get("dataset") else [],
+        "dataset_sources": ([s["dataset"]] if s.get("dataset") else []) + list(s.get("extra_datasets", [])),
         "kernel_sources": ([f"{s['username']}/{s['data_kernel']}"] if s.get("data_kernel") else [])
                           + ([f"{s['username']}/{s['teachers_kernel']}"] if a.phase == "B" and not a.lock else [])
                           + [f"{s['username']}/{k}" for k in (a.attach or [])],

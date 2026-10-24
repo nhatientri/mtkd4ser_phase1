@@ -4,5 +4,8 @@
   "hf_dataset_repo": "ngunghoc/mtkd4ser-phase1",
   "data_kernel": "",
   "kernel_slug": "mtkd4ser-ar",
-  "teachers_kernel": "mtkd4ser-teachers"
+  "teachers_kernel": "mtkd4ser-teachers",
+  "extra_datasets": [
+    "ngnghung/mtkd4ser-cafe-folds"
+  ]
 }
