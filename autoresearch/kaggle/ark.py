@@ -78,13 +78,15 @@ for arc in glob.glob(f"{INPUT}/**/*.zip", recursive=True) + glob.glob(f"{INPUT}/
 print("[ark] datasets:", sorted(os.listdir(DATA)), flush=True)
 
 # --- teachers: @teachers/<file> -> attached teachers kernel output
-def _resolve(a):
+def _resolve_one(a):
     if not a.startswith("@teachers/"):
         return a
     hits = glob.glob(f"{INPUT}/**/{a.split('/', 1)[1]}", recursive=True)
     if not hits:
         raise FileNotFoundError(a)
     return hits[0]
+def _resolve(a):                     # comma lists = out-of-fold teacher checkpoints
+    return ",".join(_resolve_one(x) for x in a.split(",")) if "@teachers/" in a else a
 
 env = dict(os.environ, MTKD_DATA_DIR=f"{WORK}/data", MTKD_CACHE_DIR="/tmp/mtkd_cache",  # input is read-only
            WANDB_MODE="disabled", PYTHONUNBUFFERED="1")
@@ -155,7 +157,9 @@ def _kaggle(*args, check=True) -> str:
     return r.stdout + r.stderr
 
 
-def _slug(s: dict, lock: bool, lane: int = 1) -> str:
+def _slug(s: dict, lock: bool, lane: int = 1, slug: str | None = None) -> str:
+    if slug:
+        return slug
     if lock:
         return s["teachers_kernel"]
     return s["kernel_slug"] + (f"-{lane}" if lane > 1 else "")
@@ -230,7 +234,7 @@ def build(a, ref: str = "HEAD"):
     os.makedirs(out)
     with open(os.path.join(out, "run.py"), "w") as f:
         f.write(src)
-    slug = _slug(s, a.lock, a.lane)
+    slug = _slug(s, a.lock, a.lane, a.slug)
     if a.lock and not os.environ.get("ARK_RELOCK"):
         st = _kaggle("kernels", "status", f"{s['username']}/{slug}", check=False)
         if "complete" in st.lower():
@@ -241,7 +245,8 @@ def build(a, ref: str = "HEAD"):
         "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaTeslaT4",
         "dataset_sources": [s["dataset"]] if s.get("dataset") else [],
         "kernel_sources": ([f"{s['username']}/{s['data_kernel']}"] if s.get("data_kernel") else [])
-                          + ([f"{s['username']}/{s['teachers_kernel']}"] if a.phase == "B" and not a.lock else []),
+                          + ([f"{s['username']}/{s['teachers_kernel']}"] if a.phase == "B" and not a.lock else [])
+                          + [f"{s['username']}/{k}" for k in (a.attach or [])],
     }
     with open(os.path.join(out, "kernel-metadata.json"), "w") as f:
         json.dump(meta, f, indent=2)
@@ -385,6 +390,8 @@ def main(argv: list | None = None):
     b.add_argument("--recipe", help="args file (# comments, @@TAG starts a job); phase = A/B from its name")
     b.add_argument("--only", nargs="+", help="run only these @@TAG jobs of the recipe")
     b.add_argument("--extra", default="", help="extra main.py args appended to every job, e.g. '--SEED 43'")
+    b.add_argument("--slug", help="kernel slug override, e.g. a separate kernel for --lock teachers")
+    b.add_argument("--attach", nargs="+", help="extra kernels whose output is attached (e.g. OOF teachers)")
     b.add_argument("--lane", type=int, default=1, help="experiment lane: 2 = second kernel slug (parallel GPU session)")
     b.add_argument("--seeds", nargs="+", type=int, help="repeat every recipe job once per seed (tag <TAG>s<seed>)")
     for name in ("submit", "fetch", "show"):

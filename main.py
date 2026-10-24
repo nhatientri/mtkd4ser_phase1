@@ -35,10 +35,11 @@ import torch
 
 from mtkd4ser.checkpoints import checkpoint_config, resolve_checkpoint
 from mtkd4ser.config import Config, parse_args, run_name
-from mtkd4ser.data import load_task_dataset, prepare_features
+from mtkd4ser.constants import LANG_IDS
+from mtkd4ser.data import load_task_dataset, prepare_features, speaker_folds
 from mtkd4ser.distill import make_router
 from mtkd4ser.models import build_model, load_model_from_checkpoint
-from mtkd4ser.pipeline import Trainer, compute_teacher_logits
+from mtkd4ser.pipeline import Trainer, compute_oof_teacher_logits, compute_teacher_logits
 
 # Silence only known-noisy third-party warnings (not everything)
 warnings.filterwarnings("ignore", category=FutureWarning, module="transformers")
@@ -65,7 +66,8 @@ def _resolve(cfg: Config, ref):
                               default_entity=cfg.WANDB_ENTITY)
 
 
-def teacher_checkpoints(cfg: Config) -> dict[str, str]:
+def teacher_checkpoints(cfg: Config) -> dict[str, list[str]]:
+    """key -> checkpoint paths; more than one path = out-of-fold teachers (OOF_FOLD 1..K, in order)."""
     if cfg.PARADIGM == "KD":
         refs = {"teacher": cfg.TEACHER_CKPT}
     elif cfg.PARADIGM == "MTKD":
@@ -74,13 +76,27 @@ def teacher_checkpoints(cfg: Config) -> dict[str, str]:
         return {}
     out = {}
     for key, ref in refs.items():
-        path = _resolve(cfg, ref) if ref else None
-        if not path or not os.path.isfile(path):
-            flag = "--TEACHER_CKPT" if key == "teacher" else f"--TEACHER_{key.upper()}_CKPT"
-            raise FileNotFoundError(f"[{cfg.PARADIGM}] teacher checkpoint for '{key}' not found: {ref!r} ({flag})")
-        _check_teacher_folds(cfg, key, path)
-        out[key] = path
+        flag = "--TEACHER_CKPT" if key == "teacher" else f"--TEACHER_{key.upper()}_CKPT"
+        paths = []
+        for one in (ref.split(",") if ref else [None]):
+            path = _resolve(cfg, one.strip()) if one else None
+            if not path or not os.path.isfile(path):
+                raise FileNotFoundError(f"[{cfg.PARADIGM}] teacher checkpoint for '{key}' not found: {one!r} ({flag})")
+            _check_teacher_folds(cfg, key, path)
+            paths.append(path)
+        if len(paths) > 1:
+            _check_oof_teachers(key, paths)
+        out[key] = paths
     return out
+
+
+def _check_oof_teachers(key: str, paths: list[str]):
+    """The i-th checkpoint must have been trained with OOF_FOLD=i+1 of the same OOF_K."""
+    for i, path in enumerate(paths):
+        t = checkpoint_config(path) or {}
+        if t.get("OOF_K") != len(paths) or t.get("OOF_FOLD") != i + 1:
+            raise ValueError(f"teacher '{key}' #{i + 1} ({path}) has OOF_K={t.get('OOF_K')}, OOF_FOLD="
+                             f"{t.get('OOF_FOLD')}; expected OOF_K={len(paths)}, OOF_FOLD={i + 1} (list them in order)")
 
 
 def _data_folds(c: dict) -> dict:
@@ -125,6 +141,15 @@ def main():
     raw = load_task_dataset(cfg.LINGUALITY, cfg.LANGUAGE, cfg.SESSION, cfg.CAFE_FOLD, hf_repo)
     print(raw)
     splits = prepare_features(raw, max_duration=cfg.MAX_DURATION)
+    if cfg.OOF_K and cfg.TRAINING:
+        if not 1 <= cfg.OOF_FOLD <= cfg.OOF_K:
+            raise ValueError(f"OOF_FOLD must be 1..{cfg.OOF_K}")
+        groups = speaker_folds(splits["train"]["speaker_id"], cfg.OOF_K)
+        keep = np.flatnonzero(groups != cfg.OOF_FOLD)
+        held = sorted(set(np.asarray(splits["train"]["speaker_id"])[groups == cfg.OOF_FOLD].tolist()))
+        print(f"[oof] fold {cfg.OOF_FOLD}/{cfg.OOF_K}: training without speakers {held} "
+              f"({len(keep)}/{len(groups)} train clips kept)")
+        splits["train"] = splits["train"].select(keep)
 
     # ------------------------------------------------------------------ evaluation only
     if not cfg.TRAINING:
@@ -139,8 +164,11 @@ def main():
     teacher_logits, router, cache_sec = None, None, 0.0
     if t_ckpts:
         per_teacher = []
-        for path in t_ckpts.values():
-            logits, secs = compute_teacher_logits(path, splits["train"], device, cfg)
+        for key, paths in t_ckpts.items():
+            if len(paths) == 1:
+                logits, secs = compute_teacher_logits(paths[0], splits["train"], device, cfg)
+            else:
+                logits, secs = compute_oof_teacher_logits(paths, splits["train"], device, cfg, LANG_IDS.get(key))
             per_teacher.append(logits)
             cache_sec += secs
         teacher_logits = torch.stack(per_teacher, dim=1)                       # (N, K, C)

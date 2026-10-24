@@ -26,7 +26,7 @@ def _working_tree_ref():
 
 
 def _build_and_run(tmp, root, run, main_args, lock=False, phase="A"):
-    a = types.SimpleNamespace(run=run, phase=phase, budget=0.0, lock=lock, main_args=main_args, lane=1)
+    a = types.SimpleNamespace(run=run, phase=phase, budget=0.0, lock=lock, main_args=main_args, lane=1, slug=None, attach=None)
     ark.build(a, ref=_working_tree_ref())
     work = os.path.join(root, "working")
     shutil.rmtree(work, ignore_errors=True)

@@ -218,3 +218,21 @@ def prepare_features(ds: DatasetDict, max_duration: float = 20.0, num_proc: int 
             num_proc=num_proc, desc=f"decode {split}", cache_file_name=cache,
         )
     return DatasetDict(out)
+
+
+# ---------------------------------------------------------------------------
+# Out-of-fold (OOF) speaker groups
+# ---------------------------------------------------------------------------
+
+def speaker_folds(speaker_ids, k: int) -> np.ndarray:
+    """
+    Group 1..k for each row: sorted unique speakers are split into k contiguous, speaker-disjoint
+    groups. It depends only on the set of speakers, so a teacher's monolingual train split and
+    the student's multilingual train split (same speakers) get the same groups.
+    """
+    speakers = np.asarray(list(speaker_ids))
+    uniq = sorted(set(speakers.tolist()))
+    if k < 2 or k > len(uniq):
+        raise ValueError(f"OOF_K={k} needs 2..{len(uniq)} speaker groups ({len(uniq)} speakers)")
+    group_of = {spk: g + 1 for g, part in enumerate(np.array_split(np.asarray(uniq), k)) for spk in part}
+    return np.asarray([group_of[x] for x in speakers.tolist()])

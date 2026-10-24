@@ -54,6 +54,10 @@ class Config:
     TEACHER_CKPT: str | None = None         # KD (single teacher)
     TEACHER_EN_CKPT: str | None = None      # MTKD
     TEACHER_FR_CKPT: str | None = None      # MTKD
+    # out-of-fold teachers: a comma list of K checkpoints (trained with OOF_FOLD=1..K) gives each train
+    # clip soft labels from the teacher that never saw its speaker
+    OOF_K: int = 0                          # >0 (FT teacher run) = split train speakers into K groups ...
+    OOF_FOLD: int = 0                       # ... and train without group OOF_FOLD (1..K)
 
     # ---- checkpoints / IO
     SAVE_DIR: str = _DEFAULT_SAVE_DIR
@@ -125,4 +129,6 @@ def run_name(cfg: Config) -> str:
     if cfg.PARADIGM == "MTKD":
         parts.append(cfg.ROUTING)
     parts += [cfg.LINGUALITY, data_tag, model_tag, f"seed{cfg.SEED}"]
+    if cfg.OOF_K:
+        parts.append(f"oof{cfg.OOF_FOLD}of{cfg.OOF_K}")
     return "_".join(parts)
