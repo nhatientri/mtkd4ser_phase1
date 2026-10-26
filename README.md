@@ -168,7 +168,14 @@ An agent (Claude Code) can improve the recipe on its own, following Karpathy's *
 python predict_video.py talk.mp4                                   # timeline + overall emotion
 python predict_video.py talk.mp4 --json out.json --csv out.csv     # save the results
 python predict_video.py clip.wav --segment fixed --window 4        # fixed 4 s windows instead of speech detection
+python predict_video.py talk.mp4 --subtitles                       # talk_emotions.srt + talk_emotions.mp4 with subtitles
+python predict_video.py talk.mp4 --srt talk.srt --video-out talk_sub.mp4
 ```
+
+**Subtitles.** Each speech segment becomes one subtitle shown while it plays, with its time range and the emotion in its own colour: `0:06.7–0:12.4  Neutral (98%)`. Add `--no-time-in-subtitles` to show the emotion alone.
+- `--srt` writes a SubRip file for VLC, QuickTime, YouTube or an editor.
+- `--video-out` writes an MP4 with the subtitles burned into the picture. If ffmpeg lacks libass, it adds a soft track that players can toggle instead.
+- An audio-only input gets a plain dark picture.
 
 - **Model:** `--model <checkpoint>` takes any `.pth` written by `main.py`, a teacher included. The default is `$MTKD_MODEL`, else `checkpoints/models/ckpt/cv_f1_MTKD.pth`: the multilingual DistilHuBERT student, which needs no language flag. Get it from Kaggle with `kaggle kernels output ngnghung/mtkd4ser-cv-f1 -p checkpoints/models --file-pattern 'cv_f1_MTKD\.pth$'`.
 - **Requires** `ffmpeg` on the PATH (macOS: `brew install ffmpeg`).

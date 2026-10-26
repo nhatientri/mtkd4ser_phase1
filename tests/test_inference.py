@@ -75,3 +75,56 @@ def test_predict_video_end_to_end(tmp_path):
         assert abs(sum(s["probs"].values()) - 1.0) < 0.01 and s["emotion"] in LABELS
     assert json.load(open(out))["segments"][0]["start"] == r["segments"][0]["start"]
     assert open(tmp_path / "out.csv").read().splitlines()[0] == "start,end,emotion,confidence," + ",".join(LABELS)
+
+
+def test_srt_cues_have_timestamps_and_emotions():
+    from mtkd4ser.inference import to_srt
+    segs = [{"start": 0.03, "end": 5.52, "emotion": "anger", "confidence": 0.997},
+            {"start": 66.7, "end": 72.42, "emotion": "neutral", "confidence": 0.98}]
+    srt = to_srt(segs).split("\n")
+    assert srt[:3] == ["1", "00:00:00,030 --> 00:00:05,520", '0:00.0–0:05.5  <font color="#FF6B5B">Anger</font> (100%)']
+    assert srt[5] == "00:01:06,700 --> 00:01:12,420"
+    assert to_srt(segs, show_time=False, colour=False).split("\n")[2] == "Anger (100%)"
+
+
+def _streams(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", path],
+                       capture_output=True, text=True)
+    return sorted(set(r.stdout.split()))
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_subtitled_outputs(tmp_path):
+    import soundfile as sf
+    import torch
+
+    from mtkd4ser.inference import write_subtitled_video
+    from mtkd4ser.models import build_model
+    import predict_video
+
+    backbone = str(tmp_path / "tiny")
+    _make_tiny_backbone(backbone)
+    m = build_model(backbone, None, "cpu")
+    ckpt = str(tmp_path / "model.pth")
+    torch.save({"model_state_dict": m.model.state_dict(), "model_config": m.model_config}, ckpt)
+    wav = str(tmp_path / "talk.wav")
+    sf.write(wav, np.concatenate([_silence(0.5), _tone(1.5), _silence(1.0), _tone(2.0, 330.0), _silence(0.5)]), SR)
+    mp4 = str(tmp_path / "talk.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=160x90:d=5.5", "-i", wav,
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", mp4], check=True)
+
+    # video input, --subtitles shortcut: .srt with one cue per segment + an MP4 with picture and sound
+    r = predict_video.main([mp4, "--model", ckpt, "--device", "cpu", "--subtitles"])
+    srt = open(tmp_path / "talk_emotions.srt", encoding="utf-8").read()
+    assert srt.count(" --> ") == len(r["segments"]) == 2 and "(" in srt and "–" in srt
+    assert _streams(str(tmp_path / "talk_emotions.mp4")) == ["audio", "video"]
+
+    # audio-only input still gets a video (plain picture)
+    out = str(tmp_path / "from_audio.mp4")
+    predict_video.main([wav, "--model", ckpt, "--device", "cpu", "--video-out", out])
+    assert _streams(out) == ["audio", "video"]
+
+    # no libass: a soft subtitle track instead of burned-in text
+    soft = str(tmp_path / "soft.mp4")
+    assert write_subtitled_video(mp4, srt, soft, burn=False) == "soft"
+    assert _streams(soft) == ["audio", "subtitle", "video"]

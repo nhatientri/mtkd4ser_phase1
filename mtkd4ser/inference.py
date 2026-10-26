@@ -5,14 +5,18 @@ inference.py – emotion recognition on any video or audio file with a trained c
     segs = speech_segments(audio)                       # [(start_s, end_s), ...]
     pred = EmotionPredictor("checkpoints/…/cv_f1_MTKD.pth")
     result = pred.predict(audio, segs)                  # timeline + overall emotion
+    srt = to_srt(result["segments"])                    # subtitles: "0:06.7–0:12.4  Neutral (98%)"
+    write_subtitled_video("talk.mp4", srt, "talk_emotions.mp4")   # subtitles burned into the picture
 
 The models are speech-only: they hear the voice, not the picture. They were trained on
 utterances of a few seconds (IEMOCAP, CaFE), so long speech is cut into pieces of at most
 `max_len` seconds, and the overall emotion is the duration-weighted mean of the pieces.
 """
 
+import os
 import shutil
 import subprocess
+import tempfile
 
 import numpy as np
 import torch
@@ -151,3 +155,95 @@ class EmotionPredictor:
         return {"duration_s": round(len(audio) / sr, 2), "speech_s": round(float(durations.sum()), 2) if len(timeline) else 0.0,
                 "segments": timeline, "overall": overall,
                 "model": {"checkpoint_config": self.trained_on, **self.model_config}}
+
+
+# ---------------------------------------------------------------------------
+# Subtitles
+# ---------------------------------------------------------------------------
+
+# One colour per emotion in the subtitles; the emotion word is always written too.
+EMOTION_COLOURS = {"anger": "#FF6B5B", "happiness": "#FFD166", "neutral": "#E6E8EB", "sadness": "#8AB4FF"}
+
+
+def clock(t: float) -> str:
+    """Seconds → m:ss.s (the timeline's format)."""
+    return f"{int(t // 60)}:{t % 60:04.1f}"
+
+
+def _srt_time(t: float) -> str:
+    ms = int(round(t * 1000))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    sec, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
+
+
+def subtitle_text(seg: dict, show_time: bool = True, colour: bool = True) -> str:
+    """'0:06.7–0:12.4  Neutral (98%)' for one timeline segment."""
+    word = seg["emotion"].capitalize()
+    if colour:
+        word = f'<font color="{EMOTION_COLOURS.get(seg["emotion"], "#FFFFFF")}">{word}</font>'
+    text = f"{word} ({seg['confidence']:.0%})"
+    return f"{clock(seg['start'])}–{clock(seg['end'])}  {text}" if show_time else text
+
+
+def to_srt(segments: list[dict], show_time: bool = True, colour: bool = True) -> str:
+    """SubRip subtitles: one cue per speech segment, shown while that segment plays."""
+    cues = [f"{i}\n{_srt_time(s['start'])} --> {_srt_time(s['end'])}\n{subtitle_text(s, show_time, colour)}\n"
+            for i, s in enumerate(segments, 1)]
+    return "\n".join(cues)
+
+
+def _ffmpeg(*names):
+    tools = [shutil.which(n) for n in names]
+    if not all(tools):
+        raise RuntimeError("ffmpeg/ffprobe not found: install ffmpeg (macOS: brew install ffmpeg)")
+    return tools
+
+
+def has_video_stream(path: str) -> bool:
+    (ffprobe,) = _ffmpeg("ffprobe")
+    r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type",
+                        "-of", "csv=p=0", path], capture_output=True, text=True)
+    return "video" in r.stdout
+
+
+def can_burn_subtitles() -> bool:
+    """True when this ffmpeg has the libass `subtitles` filter."""
+    (ffmpeg,) = _ffmpeg("ffmpeg")
+    r = subprocess.run([ffmpeg, "-hide_banner", "-filters"], capture_output=True, text=True)
+    return " subtitles " in r.stdout
+
+
+def write_subtitled_video(input_path: str, srt_text: str, output_path: str, burn: bool | None = None) -> str:
+    """
+    Write `output_path` (MP4): the input's picture and sound with the subtitles. `burn=None` burns
+    them into the picture when ffmpeg has libass, else adds a soft subtitle track (players can
+    toggle it). Audio-only input gets a plain dark picture. Returns "burned" or "soft".
+    """
+    (ffmpeg,) = _ffmpeg("ffmpeg")
+    burn = can_burn_subtitles() if burn is None else burn
+    video = has_video_stream(input_path)
+    src, out = os.path.abspath(input_path), os.path.abspath(output_path)
+    with tempfile.TemporaryDirectory() as tmp:          # the filter reads subs.srt from cwd: no path escaping
+        with open(os.path.join(tmp, "subs.srt"), "w", encoding="utf-8") as f:
+            f.write(srt_text)
+        if video:
+            cmd = [ffmpeg, "-nostdin", "-y", "-v", "error", "-i", src]
+            maps = ["-map", "0:v:0", "-map", "0:a:0?"]
+        else:
+            cmd = [ffmpeg, "-nostdin", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x1B2433:s=1280x720:r=25", "-i", src]
+            maps = ["-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+        if burn:
+            style = "FontName=Arial,FontSize=20,Bold=1,Outline=2,Shadow=0,MarginV=36"
+            cmd += [*maps, "-vf", f"subtitles=subs.srt:force_style='{style}'",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k"]
+        else:
+            cmd += ["-i", "subs.srt", *maps, "-map", f"{2 if not video else 1}:0",
+                    "-c:v", "copy" if video else "libx264", "-c:a", "aac", "-c:s", "mov_text",
+                    "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=Emotion"]
+        cmd += ["-movflags", "+faststart", out]
+        r = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"ffmpeg could not write {output_path!r}: {r.stderr.strip()[-2000:]}")
+    return "burned" if burn else "soft"
