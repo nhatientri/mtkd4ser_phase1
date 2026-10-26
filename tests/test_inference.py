@@ -125,15 +125,19 @@ def test_subtitled_outputs(tmp_path):
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=160x90:d=9.5", "-i", wav,
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", mp4], check=True)
 
-    # video input, --subtitles shortcut: .srt with one cue per segment + an MP4 with picture and sound
-    r = predict_video.main([mp4, "--model", ckpt, "--device", "cpu", "--subtitles"])
-    srt = open(tmp_path / "talk_emotions.srt", encoding="utf-8").read()
+    # video input, --subtitles shortcut: .srt with one cue per segment + an MP4, both in --out-dir
+    outs = tmp_path / "outputs"
+    r = predict_video.main([mp4, "--model", ckpt, "--device", "cpu", "--subtitles", "--out-dir", str(outs),
+                            "--json", "talk.json"])
+    srt = open(outs / "talk_emotions.srt", encoding="utf-8").read()
     assert srt.count(" --> ") == len(r["segments"]) == 2 and "(" in srt and "–" in srt
-    assert _streams(str(tmp_path / "talk_emotions.mp4")) == ["audio", "video"]
+    assert _streams(str(outs / "talk_emotions.mp4")) == ["audio", "video"]
+    assert (outs / "talk.json").is_file()                   # a bare name lands in --out-dir
+    assert not (tmp_path / "talk_emotions.srt").exists()    # nothing next to the input
 
-    # audio-only input still gets a video (plain picture)
-    out = str(tmp_path / "from_audio.mp4")
-    predict_video.main([wav, "--model", ckpt, "--device", "cpu", "--video-out", out])
+    # audio-only input still gets a video (plain picture); a path with a folder is used as given
+    out = str(tmp_path / "elsewhere" / "from_audio.mp4")
+    predict_video.main([wav, "--model", ckpt, "--device", "cpu", "--video-out", out, "--out-dir", str(outs)])
     assert _streams(out) == ["audio", "video"]
 
     # no libass: a soft subtitle track instead of burned-in text

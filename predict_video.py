@@ -3,14 +3,19 @@ predict_video.py – which emotion does the speech in a video (or audio file) ca
 
     python predict_video.py talk.mp4
     python predict_video.py talk.mp4 --json talk_emotions.json --csv talk_emotions.csv
-    python predict_video.py talk.mp4 --subtitles      # talk_emotions.srt + talk_emotions.mp4 (subtitles burned in)
+    python predict_video.py talk.mp4 --subtitles      # outputs/talk_emotions.srt + outputs/talk_emotions.mp4
     python predict_video.py talk.mp4 --srt talk.srt --video-out talk_subtitled.mp4
+    python predict_video.py talk.mp4 --subtitles --out-dir ~/Desktop/emotions
     python predict_video.py clip.wav --segment fixed --window 4
     python predict_video.py talk.mp4 --model checkpoints/models/ckpt/cv_f1_MTKD.pth --device cpu
 
 Prints a timeline (one row per speech segment) and the overall emotion: the duration-weighted
 mean of the segment probabilities. 4 classes: anger, happiness, neutral, sadness. The model
 hears the voice only, and was trained on English (IEMOCAP) and French (CaFE) speech.
+
+Output files go to the outputs/ folder at the repo root (--out-dir or $MTKD_OUT_DIR to change it;
+it is created when needed). A bare file name given to --json/--csv/--srt/--video-out lands there; a
+path that names a folder (./x.json, ~/Desktop/x.mp4) is used as given.
 
 Subtitles: one cue per speech segment, "0:06.7–0:12.4  Neutral (98%)", the emotion word in its
 own colour. `--srt` writes a SubRip file; `--video-out` writes an MP4 with them burned into the
@@ -34,6 +39,15 @@ from mtkd4ser.inference import (EmotionPredictor, clock, fixed_segments, load_au
                                 write_subtitled_video)
 
 DEFAULT_MODEL = os.environ.get("MTKD_MODEL", os.path.join("checkpoints", "models", "ckpt", "cv_f1_MTKD.pth"))
+DEFAULT_OUT_DIR = os.environ.get("MTKD_OUT_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs"))
+
+
+def _output_path(path: str, out_dir: str) -> str:
+    """A bare file name goes into out_dir; a path that names a folder is used as given."""
+    path = os.path.expanduser(path)
+    final = os.path.join(out_dir, path) if not os.path.dirname(path) else path
+    os.makedirs(os.path.dirname(os.path.abspath(final)), exist_ok=True)
+    return final
 
 
 def main(argv=None):
@@ -49,7 +63,9 @@ def main(argv=None):
     p.add_argument("--srt", help="write emotion subtitles (with timestamps) to this .srt file")
     p.add_argument("--video-out", help="write an MP4 with the emotion subtitles burned into the picture")
     p.add_argument("--subtitles", action="store_true",
-                   help="shortcut: <input>_emotions.srt and <input>_emotions.mp4 next to the input")
+                   help="shortcut: <input name>_emotions.srt and <input name>_emotions.mp4 in --out-dir")
+    p.add_argument("--out-dir", default=DEFAULT_OUT_DIR,
+                   help="folder for output files given as bare names (default: outputs/ at the repo root)")
     p.add_argument("--no-time-in-subtitles", action="store_true", help="subtitle text without the time range")
     a = p.parse_args(argv)
     # HF prints a load report (the classifier "newly initialized") before the checkpoint replaces those weights
@@ -88,6 +104,14 @@ def main(argv=None):
     mix = ", ".join(f"{l} {o['share_of_speech'][l]:.0%}" for l in sorted(LABELS, key=lambda l: -o["share_of_speech"][l]))
     print(f"\nOverall: {o['emotion']} (mean probability {o['probs'][o['emotion']]:.2f}) · share of speech: {mix}")
 
+    out_dir = os.path.expanduser(a.out_dir)
+    if a.subtitles:
+        stem = os.path.splitext(os.path.basename(a.input))[0] + "_emotions"
+        a.srt, a.video_out = a.srt or stem + ".srt", a.video_out or stem + ".mp4"
+    for name in ("json", "csv", "srt", "video_out"):
+        if getattr(a, name):
+            setattr(a, name, _output_path(getattr(a, name), out_dir))
+
     if a.json:
         with open(a.json, "w") as f:
             json.dump(r, f, indent=2)
@@ -99,9 +123,6 @@ def main(argv=None):
             for s in r["segments"]:
                 w.writerow([s["start"], s["end"], s["emotion"], s["confidence"], *(s["probs"][l] for l in LABELS)])
         print(f"[csv] {a.csv}")
-    if a.subtitles:
-        stem = os.path.splitext(a.input)[0] + "_emotions"
-        a.srt, a.video_out = a.srt or stem + ".srt", a.video_out or stem + ".mp4"
     if a.srt or a.video_out:
         show_time = not a.no_time_in_subtitles
         if a.srt:

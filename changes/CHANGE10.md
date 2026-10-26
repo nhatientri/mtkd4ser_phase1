@@ -40,9 +40,16 @@ Each speech segment becomes one subtitle cue, shown while it plays, e.g. `0:06.7
   - Without libass, it adds a soft `mov_text` track instead.
   - An audio-only input gets a plain 1280×720 dark picture.
   - The `.srt` is written to a temp folder and the filter runs from there, so input paths with spaces or colons need no filter escaping.
-- **`--subtitles`:** writes both outputs next to the input, as `<input>_emotions.srt` and `<input>_emotions.mp4`. `--no-time-in-subtitles` drops the time range from the text.
+- **`--subtitles`:** writes both outputs, as `<input name>_emotions.srt` and `<input name>_emotions.mp4`. `--no-time-in-subtitles` drops the time range from the text.
 
 On the 37 s test video the subtitled MP4 kept the input's duration and streams. The frames at 0:09 and 0:22 show `0:06.7–0:12.4  Neutral (98%)` and `0:20.0–0:24.8  Happiness (100%)`.
+
+## Output folder
+
+Every output goes to `outputs/` at the repo root, whatever the current directory. Before this, `--subtitles` wrote next to the input, which put files inside `data/` for dataset clips.
+- The folder is ignored by git and created when needed.
+- `--out-dir`, or `$MTKD_OUT_DIR`, changes it.
+- A bare name given to `--json`, `--csv`, `--srt` or `--video-out` goes into that folder. A path that names a folder is used as given, with `~` expanded.
 
 ## Check
 

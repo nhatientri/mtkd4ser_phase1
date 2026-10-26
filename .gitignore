@@ -73,3 +73,6 @@ autoresearch/build/
 autoresearch/runs/
 autoresearch/results.tsv
 autoresearch/quota.tsv
+
+# predict_video.py output files
+outputs/

@@ -168,9 +168,11 @@ An agent (Claude Code) can improve the recipe on its own, following Karpathy's *
 python predict_video.py talk.mp4                                   # timeline + overall emotion
 python predict_video.py talk.mp4 --json out.json --csv out.csv     # save the results
 python predict_video.py clip.wav --segment fixed --window 4        # fixed 4 s windows instead of speech detection
-python predict_video.py talk.mp4 --subtitles                       # talk_emotions.srt + talk_emotions.mp4 with subtitles
+python predict_video.py talk.mp4 --subtitles                       # outputs/talk_emotions.srt + outputs/talk_emotions.mp4
 python predict_video.py talk.mp4 --srt talk.srt --video-out talk_sub.mp4
 ```
+
+**Output folder.** Every file the tool writes goes to `outputs/` at the repo root, which git ignores and which is created when needed. Use `--out-dir <folder>` (or `$MTKD_OUT_DIR`) to change it. A bare file name given to `--json`, `--csv`, `--srt` or `--video-out` lands in that folder; a path that names a folder (`./x.json`, `~/Desktop/x.mp4`) is used as given.
 
 **Subtitles.** Each speech segment becomes one subtitle shown while it plays, with its time range and the emotion in its own colour: `0:06.7–0:12.4  Neutral (98%)`. Add `--no-time-in-subtitles` to show the emotion alone.
 - `--srt` writes a SubRip file for VLC, QuickTime, YouTube or an editor.
