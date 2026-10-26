@@ -45,15 +45,22 @@ def load_audio(path: str, sr: int = SAMPLING_RATE) -> np.ndarray:
 
 
 def speech_segments(audio: np.ndarray, sr: int = SAMPLING_RATE, *, frame_s: float = 0.03,
-                    min_speech_s: float = 0.5, min_silence_s: float = 0.4, max_len_s: float = 8.0,
-                    floor_db: float = 12.0, peak_db: float = 45.0) -> list[tuple[float, float]]:
+                    min_speech_s: float = 0.25, min_silence_s: float = 0.4, pad_s: float = 0.25,
+                    max_len_s: float = 8.0, floor_db: float = 12.0, peak_db: float = 45.0,
+                    silence_dbfs: float = -60.0, min_short_s: float = 0.08) -> list[tuple[float, float]]:
     """
-    Energy-based speech detection: a frame is speech when its level is `floor_db` above the
+    Energy-based speech detection. A frame is speech when its level is `floor_db` above the
     quiet floor (10th percentile) and within `peak_db` of the loudest frame; frames within 10 dB
-    of the loudest always count, so audio with no pauses (the floor is speech too) still
-    yields speech. Gaps shorter than
-    `min_silence_s` are bridged, pieces shorter than `min_speech_s` dropped, and pieces longer
-    than `max_len_s` split into equal parts.
+    of the loudest always count, so audio with no pauses (the floor is speech too) still yields
+    speech. Gaps shorter than `min_silence_s` are bridged and loud cores shorter than
+    `min_speech_s` dropped (clicks); each kept piece is padded by `pad_s` on both sides, because
+    word onsets and endings are quieter than their peak.
+
+    A file no longer than `max_len_s` is one utterance: if any sound lasts `min_short_s` (a short
+    word such as "yeah" has a 0.2 s loud core), the whole file is returned, as the models were
+    trained and tested (whole IEMOCAP / CaFE clips, quiet edges included).
+    Longer speech is split into equal parts of at most `max_len_s`. Nothing above
+    `silence_dbfs` = no speech.
     """
     hop = max(int(frame_s * sr), 1)
     n = len(audio) // hop
@@ -61,6 +68,8 @@ def speech_segments(audio: np.ndarray, sr: int = SAMPLING_RATE, *, frame_s: floa
         return []
     frames = audio[: n * hop].reshape(n, hop)
     db = 20 * np.log10(np.sqrt((frames ** 2).mean(axis=1)) + 1e-8)
+    if db.max() < silence_dbfs:
+        return []
     thr = min(max(np.percentile(db, 10) + floor_db, db.max() - peak_db), db.max() - 10.0)
     active = db > thr
 
@@ -81,11 +90,23 @@ def speech_segments(audio: np.ndarray, sr: int = SAMPLING_RATE, *, frame_s: floa
         else:
             merged.append([s, e])
 
+    dur = len(audio) / sr
+    if dur <= max_len_s:
+        return [(0.0, float(dur))] if any((e - s) * hop / sr >= min_short_s for s, e in merged) else []
+    kept = [(s * hop / sr, e * hop / sr) for s, e in merged if (e - s) * hop / sr >= min_speech_s]
+    if not kept:
+        return []
+
+    padded = []
+    for t0, t1 in kept:
+        t0, t1 = max(0.0, t0 - pad_s), min(dur, t1 + pad_s)
+        if padded and t0 <= padded[-1][1]:
+            padded[-1][1] = t1
+        else:
+            padded.append([t0, t1])
+
     out = []
-    for s, e in merged:
-        t0, t1 = s * hop / sr, e * hop / sr
-        if t1 - t0 < min_speech_s:
-            continue
+    for t0, t1 in padded:
         parts = int(np.ceil((t1 - t0) / max_len_s))
         edges = np.linspace(t0, t1, parts + 1)
         out += [(float(a), float(b)) for a, b in zip(edges[:-1], edges[1:])]

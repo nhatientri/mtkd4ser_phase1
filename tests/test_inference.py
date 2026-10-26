@@ -24,20 +24,32 @@ def _tone(seconds, freq=220.0, amp=0.3):
     return (amp * np.sin(2 * np.pi * freq * t)).astype(np.float32)
 
 
-def _silence(seconds):
-    return np.random.default_rng(0).normal(0, 1e-4, int(SR * seconds)).astype(np.float32)
+def _silence(seconds, amp=1e-4):
+    return np.random.default_rng(0).normal(0, amp, int(SR * seconds)).astype(np.float32)
 
 
 def test_speech_segments_finds_bursts_and_drops_blips():
-    x = np.concatenate([_silence(0.5), _tone(1.0), _silence(1.0), _tone(2.0), _silence(1.0), _tone(0.2), _silence(0.5)])
+    # longer than max_len_s (8 s), so speech is detected rather than the file taken whole
+    x = np.concatenate([_silence(0.5), _tone(1.0), _silence(1.0), _tone(2.0), _silence(1.0), _tone(0.2), _silence(4.5)])
     segs = speech_segments(x)
     assert len(segs) == 2                                   # the 0.2 s blip is dropped
-    assert abs(segs[0][0] - 0.5) < 0.1 and abs(segs[0][1] - 1.5) < 0.1
-    assert abs(segs[1][0] - 2.5) < 0.1 and abs(segs[1][1] - 4.5) < 0.1
+    assert abs(segs[0][0] - 0.25) < 0.1 and abs(segs[0][1] - 1.75) < 0.1     # 0.25 s padding each side
+    assert abs(segs[1][0] - 2.25) < 0.1 and abs(segs[1][1] - 4.75) < 0.1
+
+
+def test_short_clip_with_a_short_word_is_one_utterance():
+    """Regression: a 1.9 s IEMOCAP clip whose only loud part is a 0.33 s word gave 'No speech found'."""
+    x = np.concatenate([_silence(0.6, 0.02), _tone(0.33), _silence(1.0, 0.02)])
+    assert speech_segments(x) == [(0.0, len(x) / SR)]
+
+
+def test_silence_is_not_speech():
+    assert speech_segments(np.zeros(2 * SR, dtype=np.float32)) == []
+    assert speech_segments(_silence(2.0)) == []             # -80 dBFS noise
 
 
 def test_speech_segments_bridges_short_gaps_and_splits_long_speech():
-    bridged = speech_segments(np.concatenate([_tone(1.0), _silence(0.2), _tone(1.0)]))
+    bridged = speech_segments(np.concatenate([_silence(5.0), _tone(1.0), _silence(0.2), _tone(1.0), _silence(3.0)]))
     assert len(bridged) == 1
     long = speech_segments(_tone(20.0), max_len_s=8.0)
     assert len(long) == 3 and all(e - s <= 8.0 + 1e-6 for s, e in long)
@@ -63,9 +75,9 @@ def test_predict_video_end_to_end(tmp_path):
     torch.save({"model_state_dict": m.model.state_dict(), "model_config": m.model_config}, ckpt)
 
     wav = str(tmp_path / "talk.wav")
-    sf.write(wav, np.concatenate([_silence(0.5), _tone(1.5), _silence(1.0), _tone(2.0, 330.0), _silence(0.5)]), SR)
+    sf.write(wav, np.concatenate([_silence(0.5), _tone(1.5), _silence(1.0), _tone(2.0, 330.0), _silence(4.5)]), SR)
     mp4 = str(tmp_path / "talk.mp4")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=160x90:d=5.5", "-i", wav,
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=160x90:d=9.5", "-i", wav,
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", mp4], check=True)
 
     out = str(tmp_path / "out.json")
@@ -108,9 +120,9 @@ def test_subtitled_outputs(tmp_path):
     ckpt = str(tmp_path / "model.pth")
     torch.save({"model_state_dict": m.model.state_dict(), "model_config": m.model_config}, ckpt)
     wav = str(tmp_path / "talk.wav")
-    sf.write(wav, np.concatenate([_silence(0.5), _tone(1.5), _silence(1.0), _tone(2.0, 330.0), _silence(0.5)]), SR)
+    sf.write(wav, np.concatenate([_silence(0.5), _tone(1.5), _silence(1.0), _tone(2.0, 330.0), _silence(4.5)]), SR)
     mp4 = str(tmp_path / "talk.mp4")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=160x90:d=5.5", "-i", wav,
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=160x90:d=9.5", "-i", wav,
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", mp4], check=True)
 
     # video input, --subtitles shortcut: .srt with one cue per segment + an MP4 with picture and sound
@@ -128,3 +140,11 @@ def test_subtitled_outputs(tmp_path):
     soft = str(tmp_path / "soft.mp4")
     assert write_subtitled_video(mp4, srt, soft, burn=False) == "soft"
     assert _streams(soft) == ["audio", "subtitle", "video"]
+
+
+def test_short_clip_with_a_one_word_reply_is_kept_but_a_click_is_not():
+    """28 of 1085 IEMOCAP test clips ("yeah", "okay") have a 0.21 s loud core."""
+    word = np.concatenate([_silence(0.6, 0.02), _tone(0.21), _silence(0.6, 0.02)])
+    assert speech_segments(word) == [(0.0, len(word) / SR)]
+    click = np.concatenate([_silence(0.6, 0.02), _tone(0.03), _silence(0.6, 0.02)])
+    assert speech_segments(click) == []

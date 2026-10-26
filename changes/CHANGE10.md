@@ -11,9 +11,13 @@ The pipeline lives in `mtkd4ser/inference.py` and runs in four steps:
 1. **`load_audio`** decodes the first audio stream of anything ffmpeg reads (mp4, mov, mkv, webm, wav, mp3 …) to 16 kHz mono float32. It goes through an `ffmpeg … -f f32le -` pipe, so there are no new Python dependencies. A clear error is raised when ffmpeg or the audio stream is missing.
 2. **`speech_segments`** is an energy-based speech detector:
    - A frame counts as speech when it is 12 dB above the quiet floor (10th percentile) and within 45 dB of the loudest frame.
-   - Frames within 10 dB of the loudest always count. Without this cap, audio with no pauses found no speech at all, because the floor was speech too; `tests/test_inference.py` caught it.
-   - Gaps under 0.4 s are bridged and pieces under 0.5 s dropped.
-   - Speech longer than 8 s is split into equal pieces, close to the utterance lengths the models were trained on.
+   - Frames within 10 dB of the loudest always count. Without this cap, audio with no pauses found no speech at all, because the floor was speech too.
+   - Nothing above −60 dBFS means no speech.
+   - **Files of 8 s or less are one utterance.** If any sound lasts at least 0.08 s, the whole file is analysed. This is how the models were trained and tested: whole clips, quiet edges included.
+     - It fixes "No speech found" on short dataset clips. The first fix only padded the detected stretches; 28 of the 1,085 IEMOCAP test clips were still rejected, because one-word replies like "yeah" or "okay" have a loud core of only 0.09–0.21 s. With this rule, all 1,085 EN and all 84 FR test clips are found.
+   - **Longer files:** gaps under 0.4 s are bridged, and loud cores under 0.25 s are dropped as clicks.
+     - Each piece is padded by 0.25 s on both sides, because word onsets and endings are quieter than their peak.
+     - Speech longer than 8 s is split into equal pieces.
    - `fixed_segments` is the alternative: plain windows.
 3. **`EmotionPredictor`** rebuilds the model from any checkpoint through `models.load_model_from_checkpoint` (its `model_config` gives the backbone). It runs padded batches with the attention mask, so `SERModel` normalises over the real samples only, as in training.
 4. **The result** holds:
@@ -47,7 +51,9 @@ A 37 s MP4 (H.264 + AAC) was built from 6 IEMOCAP session-1 clips, which the fol
 - All 6 emotions were right.
 - It ran in 14 s on the M1 (MPS), mostly model loading.
 
-That is one small sample; the model's measured test UR on new speakers is the number to expect.
+That is one small sample. On all 1,085 IEMOCAP session-1 test clips (unseen speakers), the pipeline gives UR_en 0.670, against 0.655 measured at training time.
+- The pipeline reproduces the model's evaluation.
+- The small difference is batching: sorted by length here, so less padding reaches the convolutional front end.
 
 ## Tests
 
