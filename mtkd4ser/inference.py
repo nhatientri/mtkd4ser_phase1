@@ -222,11 +222,23 @@ def _ffmpeg(*names):
     return tools
 
 
-def has_video_stream(path: str) -> bool:
+def video_streams(path: str) -> tuple[list[int], list[int]]:
+    """(real video stream indices, cover-art stream indices). An MP3/M4A's album or thumbnail art
+    shows up as a 'video' stream flagged attached_pic: it is one still image, not a picture track."""
     (ffprobe,) = _ffmpeg("ffprobe")
-    r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type",
-                        "-of", "csv=p=0", path], capture_output=True, text=True)
-    return "video" in r.stdout
+    r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v", "-show_entries",
+                        "stream=index:stream_disposition=attached_pic", "-of", "csv=p=0", path],
+                       capture_output=True, text=True)
+    real, cover = [], []
+    for line in r.stdout.split():
+        idx, attached = (line.split(",") + ["0"])[:2]
+        (cover if attached.strip() == "1" else real).append(int(idx))
+    return real, cover
+
+
+def has_video_stream(path: str) -> bool:
+    """True when the file has a real video track (cover art does not count)."""
+    return bool(video_streams(path)[0])
 
 
 def can_burn_subtitles() -> bool:
@@ -240,30 +252,43 @@ def write_subtitled_video(input_path: str, srt_text: str, output_path: str, burn
     """
     Write `output_path` (MP4): the input's picture and sound with the subtitles. `burn=None` burns
     them into the picture when ffmpeg has libass, else adds a soft subtitle track (players can
-    toggle it). Audio-only input gets a plain dark picture. Returns "burned" or "soft".
+    toggle it). Audio with cover art (MP3/M4A) gets that image as a still picture, scaled to 720p;
+    audio without any gets a plain dark picture. Returns "burned" or "soft".
     """
     (ffmpeg,) = _ffmpeg("ffmpeg")
     burn = can_burn_subtitles() if burn is None else burn
-    video = has_video_stream(input_path)
+    real, cover = video_streams(input_path)
     src, out = os.path.abspath(input_path), os.path.abspath(output_path)
+    base = [ffmpeg, "-nostdin", "-y", "-v", "error"]
     with tempfile.TemporaryDirectory() as tmp:          # the filter reads subs.srt from cwd: no path escaping
         with open(os.path.join(tmp, "subs.srt"), "w", encoding="utf-8") as f:
             f.write(srt_text)
-        if video:
-            cmd = [ffmpeg, "-nostdin", "-y", "-v", "error", "-i", src]
-            maps = ["-map", "0:v:0", "-map", "0:a:0?"]
-        else:
-            cmd = [ffmpeg, "-nostdin", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x1B2433:s=1280x720:r=25", "-i", src]
+        scale = []                                       # filters before the subtitles
+        if real:
+            cmd = [*base, "-i", src]
+            maps = ["-map", f"0:{real[0]}", "-map", "0:a:0?"]
+        elif cover:
+            grab = subprocess.run([*base, "-i", src, "-map", f"0:{cover[0]}", "-frames:v", "1", "cover.png"],
+                                  cwd=tmp, capture_output=True, text=True)
+            if grab.returncode != 0:
+                cover = []
+        if not real and cover:
+            cmd = [*base, "-loop", "1", "-framerate", "25", "-i", "cover.png", "-i", src]
             maps = ["-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+            scale = ["scale=-2:720"]                     # keep the aspect ratio, even width
+        elif not real:
+            cmd = [*base, "-f", "lavfi", "-i", "color=c=0x1B2433:s=1280x720:r=25", "-i", src]
+            maps = ["-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+        encode = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
         if burn:
             style = "FontName=Arial,FontSize=20,Bold=1,Outline=2,Shadow=0,MarginV=36"
-            cmd += [*maps, "-vf", f"subtitles=subs.srt:force_style='{style}'",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k"]
+            cmd += [*maps, "-vf", ",".join([*scale, f"subtitles=subs.srt:force_style='{style}'"]),
+                    *encode, "-c:a", "aac", "-b:a", "160k"]
         else:
-            cmd += ["-i", "subs.srt", *maps, "-map", f"{2 if not video else 1}:0",
-                    "-c:v", "copy" if video else "libx264", "-c:a", "aac", "-c:s", "mov_text",
-                    "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=Emotion"]
-        cmd += ["-movflags", "+faststart", out]
+            cmd += ["-i", "subs.srt", *maps, "-map", f"{1 if real else 2}:0",
+                    *(["-c:v", "copy"] if real else ([*(["-vf", scale[0]] if scale else []), *encode])),
+                    "-c:a", "aac", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=Emotion"]
+        cmd += ["-disposition:v:0", "default", "-movflags", "+faststart", out]
         r = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"ffmpeg could not write {output_path!r}: {r.stderr.strip()[-2000:]}")

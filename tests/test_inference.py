@@ -152,3 +152,26 @@ def test_short_clip_with_a_one_word_reply_is_kept_but_a_click_is_not():
     assert speech_segments(word) == [(0.0, len(word) / SR)]
     click = np.concatenate([_silence(0.6, 0.02), _tone(0.03), _silence(0.6, 0.02)])
     assert speech_segments(click) == []
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_audio_with_cover_art_becomes_a_still_picture_video(tmp_path):
+    """Regression: an MP3 whose album/thumbnail art shows up as an attached_pic 'video' stream
+    made ffmpeg fail ("Could not find tag for codec h264 ... not supported in container")."""
+    import soundfile as sf
+
+    from mtkd4ser.inference import video_streams, write_subtitled_video
+    wav, png, mp3 = str(tmp_path / "a.wav"), str(tmp_path / "cover.png"), str(tmp_path / "song.mp3")
+    sf.write(wav, np.concatenate([_tone(1.5), _silence(0.5)]), SR)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=480x360", "-frames:v", "1", png], check=True)
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", wav, "-i", png, "-map", "0:a", "-map", "1:v", "-c:a", "libmp3lame",
+                        "-c:v", "mjpeg", "-disposition:v:0", "attached_pic", mp3], capture_output=True, text=True)
+    if r.returncode != 0:
+        pytest.skip(f"this ffmpeg cannot write MP3 with cover art: {r.stderr[-200:]}")
+    assert video_streams(mp3) == ([], [1])                  # cover art is not a real video stream
+    out = str(tmp_path / "song_emotions.mp4")
+    srt = "1\n00:00:00,000 --> 00:00:01,500\nHappiness (90%)\n"
+    write_subtitled_video(mp3, srt, out)
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,height", "-of", "csv=p=0", out],
+                           capture_output=True, text=True).stdout
+    assert "h264,video,720" in probe and "aac,audio" in probe

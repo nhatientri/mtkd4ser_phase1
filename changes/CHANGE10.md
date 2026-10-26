@@ -39,6 +39,8 @@ Each speech segment becomes one subtitle cue, shown while it plays, e.g. `0:06.7
   - When ffmpeg has libass, the subtitles are burned into the picture: Arial bold, outlined, bottom centre, H.264 + AAC.
   - Without libass, it adds a soft `mov_text` track instead.
   - An audio-only input gets a plain 1280×720 dark picture.
+  - **Audio with cover art** (MP3/M4A album or thumbnail art) uses that image as a still picture, scaled to 720p. ffprobe reports such art as a `video` stream flagged `attached_pic`. Treating it as video made the MP4 muxer fail ("Could not find tag for codec h264 … not supported in container"), found on a user's MP3. `inference.video_streams` now separates real video streams from cover art, and a real video that also carries art maps its actual video stream.
+  - A failure while writing the video prints a short message instead of a traceback; the `.srt`, `.json` and `.csv` written before it are kept.
   - The `.srt` is written to a temp folder and the filter runs from there, so input paths with spaces or colons need no filter escaping.
 - **`--subtitles`:** writes both outputs, as `<input name>_emotions.srt` and `<input name>_emotions.mp4`. `--no-time-in-subtitles` drops the time range from the text.
 

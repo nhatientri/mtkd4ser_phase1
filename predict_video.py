@@ -132,7 +132,11 @@ def main(argv=None):
         if a.video_out:
             if os.path.abspath(a.video_out) == os.path.abspath(a.input):
                 sys.exit("--video-out must differ from the input file")
-            how = write_subtitled_video(a.input, to_srt(r["segments"], show_time=show_time), a.video_out)
+            try:
+                how = write_subtitled_video(a.input, to_srt(r["segments"], show_time=show_time), a.video_out)
+            except RuntimeError as e:
+                sys.exit(f"[video] could not write {a.video_out}: the timeline above (and any .srt/.json/.csv) "
+                         f"was saved.\n{e}")
             print(f"[video] {a.video_out} (subtitles {'burned into the picture' if how == 'burned' else 'as a soft track'})")
     return r
 
