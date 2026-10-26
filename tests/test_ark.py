@@ -21,8 +21,10 @@ import ark  # noqa: E402
 
 
 def _working_tree_ref():
+    """Tracked edits as a commit object; a clean tree (or only untracked files) → HEAD's sha, so the
+    runner's uncommitted-files guard (which applies to the literal "HEAD") does not stop the test."""
     ref = subprocess.check_output(["git", "stash", "create"], cwd=PROJECT, text=True).strip()
-    return ref or "HEAD"
+    return ref or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=PROJECT, text=True).strip()
 
 
 def _build_and_run(tmp, root, run, main_args, lock=False, phase="A"):

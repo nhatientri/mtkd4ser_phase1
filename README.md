@@ -161,6 +161,19 @@ An agent (Claude Code) can improve the recipe on its own, following Karpathy's *
 
 ---
 
+### Emotion from a video (inference)
+`predict_video.py` takes any video or audio file that ffmpeg can read and prints which emotion the speech carries. It shows one row per speech segment, then an overall emotion (the duration-weighted mean of the segment probabilities).
+
+```bash
+python predict_video.py talk.mp4                                   # timeline + overall emotion
+python predict_video.py talk.mp4 --json out.json --csv out.csv     # save the results
+python predict_video.py clip.wav --segment fixed --window 4        # fixed 4 s windows instead of speech detection
+```
+
+- **Model:** `--model <checkpoint>` takes any `.pth` written by `main.py`, a teacher included. The default is `$MTKD_MODEL`, else `checkpoints/models/ckpt/cv_f1_MTKD.pth`: the multilingual DistilHuBERT student, which needs no language flag. Get it from Kaggle with `kaggle kernels output ngnghung/mtkd4ser-cv-f1 -p checkpoints/models --file-pattern 'cv_f1_MTKD\.pth$'`.
+- **Requires** `ffmpeg` on the PATH (macOS: `brew install ffmpeg`).
+- **What it hears:** the voice only, not the picture. It knows 4 classes (anger, happiness, neutral, sadness) and was trained on acted English and French speech, so expect lower accuracy on noisy or music-heavy audio. Measured test UR of the default model on unseen speakers: about 0.66 for English and 0.81 for French (fold 1).
+
 ## Experiment Monitoring
 
 ```bash
