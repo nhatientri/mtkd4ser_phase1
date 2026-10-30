@@ -30,24 +30,29 @@ An optimized, language-aware **Multi-Teacher Knowledge Distillation (MTKD)** fra
 
 ```
 mtkd4ser_phase1/
-├── main.py                 # CLI entry point: data → (cached teacher logits) → train → test
+├── main.py                 # CLI entry point: wires data → teachers → router → model → Trainer
 ├── mtkd4ser/               # library code (imported as `from mtkd4ser.<module> import ...`)
 │   ├── config.py           # Config dataclass; every field is a --FLAG; run naming
 │   ├── constants.py        # labels and language ids (single source of truth)
-│   ├── data.py             # IEMOCAP / CaFE / combined loaders, CSV → HF split, waveform preparation
+│   ├── data.py             # IEMOCAP / CaFE / combined loaders, CSV → HF split, waveform preparation, OOF split
 │   ├── models.py           # SERModel wrapper (normalisation + attention mask), checkpoint loading
 │   ├── distill.py          # per-sample KD loss and the 4 routers
-│   ├── pipeline.py         # one Trainer for FT / KD / MTKD, teacher-logit cache
+│   ├── teachers.py         # teacher checkpoints, fold/OOF leakage checks, cached train-set teacher logits
+│   ├── pipeline.py         # one Trainer for FT / KD / MTKD
+│   ├── runtime.py          # seeding, device choice, CUDA autocast / sync
 │   ├── checkpoints.py      # checkpoint format/loading, local path or W&B artifact resolution
 │   ├── tracking.py         # W&B run logging (init, teacher lineage, model artifacts, test metrics)
-│   └── utils.py            # collate (padding + mask), metrics (incl. per-language UR)
+│   ├── utils.py            # loader columns, collate (padding + mask), metrics (incl. per-language UR)
+│   └── inference.py        # emotion timeline + subtitles for any video / audio file
 ├── summarize_results.py    # compare finished runs (accuracy + efficiency)
+├── predict_video.py        # emotion from a video or audio file (uses mtkd4ser/inference.py)
 ├── data_prep/              # one-time dataset preparation (run in this order)
 │   ├── reformat_datasets.py    # raw audio → 16 kHz mono, 4 classes, speaker-independent splits
 │   ├── export_to_hf_dataset.py # CSV splits → Hugging Face Arrow datasets
 │   └── upload_to_hf.py         # push Arrow datasets to a private HF Hub repo
-├── changes/                # CHANGE1.md … CHANGE6.md: change log (design decisions, fixed bugs)
-├── tests/                  # pytest: routing/loss, batching/metrics, split leakage, offline smoke run
+├── autoresearch/           # Kaggle autoresearch loop: protocol, recipes, ark.py runner, rigor.py
+├── changes/                # CHANGE1.md … CHANGE11.md: change log (design decisions, fixed bugs)
+├── tests/                  # pytest: routing/loss, batching/metrics, teachers, split leakage, offline smoke run
 └── notebooks/MTKD4SER_Google_Colab.ipynb
 ```
 
