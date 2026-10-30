@@ -95,36 +95,35 @@ def _check_teacher_folds(cfg: Config, key: str, path: str):
 # Teacher logit cache
 # ---------------------------------------------------------------------------
 
+def _ckpt_stamp(path: str) -> list[str]:
+    """The part of a cache key that changes whenever the checkpoint file does."""
+    st = os.stat(path)
+    return [os.path.abspath(path), str(st.st_size), str(int(st.st_mtime))]
+
+
+def _cache_path(cfg: Config, parts: list[str], prefix: str = "") -> str:
+    """SAVE_DIR/teacher_cache/<prefix><sha1 of '|'.join(parts), 16 hex>.pt (the folder is created)."""
+    cache_dir = os.path.join(cfg.SAVE_DIR, "teacher_cache")
+    os.makedirs(cache_dir, exist_ok=True)
+    return os.path.join(cache_dir, f"{prefix}{hashlib.sha1('|'.join(parts).encode()).hexdigest()[:16]}.pt")
+
+
 @torch.no_grad()
 def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> tuple[torch.Tensor, float]:
     """
     Returns (logits[N, C] indexed by the dataset's `idx` column, seconds spent).
     Cached under SAVE_DIR/teacher_cache/, keyed by checkpoint file + dataset fingerprint.
     """
-    st = os.stat(teacher_ckpt)
-    key_src = "|".join([os.path.abspath(teacher_ckpt), str(st.st_size), str(int(st.st_mtime)),
-                        str(getattr(dataset, "_fingerprint", "")), str(len(dataset))])
-    key = hashlib.sha1(key_src.encode()).hexdigest()[:16]
-    cache_dir = os.path.join(cfg.SAVE_DIR, "teacher_cache")
-    os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, f"{key}.pt")
+    cache_path = _cache_path(cfg, [*_ckpt_stamp(teacher_ckpt), str(getattr(dataset, "_fingerprint", "")),
+                                   str(len(dataset))])
     if os.path.isfile(cache_path):
         print(f"[teacher] using cached logits {cache_path}")
         return torch.load(cache_path), 0.0
 
     t0 = time.time()
     teacher = load_teacher(teacher_ckpt, device, cfg.TEACHER_BACKBONE)
-    loader = DataLoader(as_torch_dataset(dataset), batch_size=cfg.BATCH_SIZE * 2, shuffle=False,
-                        collate_fn=collate_fn, num_workers=cfg.NUM_WORKERS)
     logits = torch.zeros(len(dataset), NUM_CLASSES)
-    labels = torch.zeros(len(dataset), dtype=torch.long)
-    for batch in tqdm(loader, desc=f"teacher logits ({os.path.basename(teacher_ckpt)})"):
-        x = batch["input_values"].to(device)
-        m = batch["attention_mask"].to(device)
-        with autocast(device, cfg.AMP):
-            out = teacher(x, m)
-        logits[batch["idx"]] = out.float().cpu()
-        labels[batch["idx"]] = batch["label"]
+    _teacher_forward(teacher, dataset, device, cfg, logits, f"teacher logits ({os.path.basename(teacher_ckpt)})")
     del teacher
     if device.type == "cuda":
         torch.cuda.empty_cache()
@@ -134,6 +133,8 @@ def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> t
 
     # Diagnostic: teachers usually saw these exact clips during their own training, so they
     # tend to be near-certain here – which limits how much "dark knowledge" they transfer.
+    labels = torch.zeros(len(dataset), dtype=torch.long)
+    labels[torch.as_tensor(np.asarray(dataset["idx"]))] = torch.as_tensor(np.asarray(dataset["label"]))
     probs = logits.softmax(-1)
     acc = (probs.argmax(-1) == labels).float().mean().item()
     print(f"[teacher] {os.path.basename(teacher_ckpt)}: train-set acc={acc:.3f}, "
@@ -161,14 +162,9 @@ def compute_oof_teacher_logits(teacher_ckpts: list[str], dataset, device, cfg: C
     by any of these teachers) are labelled by teacher 1. Cached like compute_teacher_logits.
     """
     k = len(teacher_ckpts)
-    parts = []
-    for p in teacher_ckpts:
-        st = os.stat(p)
-        parts += [os.path.abspath(p), str(st.st_size), str(int(st.st_mtime))]
-    key_src = "|".join(["oof", *parts, str(getattr(dataset, "_fingerprint", "")), str(len(dataset)), str(lang_id)])
-    cache_dir = os.path.join(cfg.SAVE_DIR, "teacher_cache")
-    os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, f"oof_{hashlib.sha1(key_src.encode()).hexdigest()[:16]}.pt")
+    stamps = [s for p in teacher_ckpts for s in _ckpt_stamp(p)]
+    cache_path = _cache_path(cfg, ["oof", *stamps, str(getattr(dataset, "_fingerprint", "")), str(len(dataset)),
+                                   str(lang_id)], prefix="oof_")
     if os.path.isfile(cache_path):
         print(f"[teacher] using cached out-of-fold logits {cache_path}")
         return torch.load(cache_path), 0.0
