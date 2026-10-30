@@ -38,6 +38,12 @@ def init_wandb(cfg: Config, default_name: str):
     return None
 
 
+def resolve_for_config(cfg: Config, ref, wandb_run=None):
+    """resolve_checkpoint with the run's SAVE_DIR and W&B project/entity as defaults."""
+    return resolve_checkpoint(ref, save_dir=cfg.SAVE_DIR, wandb_run=wandb_run,
+                              default_project=cfg.WANDB_PROJECT, default_entity=cfg.WANDB_ENTITY)
+
+
 def track_teacher_artifacts(run, cfg: Config):
     """Register teacher artifacts in W&B so they appear in the project lineage graph."""
     if not run:
@@ -45,8 +51,7 @@ def track_teacher_artifacts(run, cfg: Config):
     for field in TEACHER_FIELDS:
         ref = getattr(cfg, field)
         if ref:
-            resolve_checkpoint(ref, save_dir=cfg.SAVE_DIR, wandb_run=run,
-                               default_project=cfg.WANDB_PROJECT, default_entity=cfg.WANDB_ENTITY)
+            resolve_for_config(cfg, ref, wandb_run=run)
 
 
 def log_model_artifact(run, ckpt_path, run_name, epoch, val_ur, best_ur=None, paradigm="Model", is_best=False):

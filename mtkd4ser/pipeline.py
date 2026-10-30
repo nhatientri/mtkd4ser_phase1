@@ -24,17 +24,18 @@ from sklearn.metrics import confusion_matrix
 from tqdm import tqdm
 from transformers import get_linear_schedule_with_warmup
 
-from .checkpoints import checkpoint_payload, ensure_dir, load_checkpoint, resolve_checkpoint
+from .checkpoints import checkpoint_payload, ensure_dir, load_checkpoint
 from .config import Config, run_name
 from .constants import LABELS, LANG_ID_TO_KEY, NUM_CLASSES
 from .data import speaker_folds
 from .distill import Router, distill_loss
 from .models import SERModel, load_teacher
 from .runtime import autocast, sync
-from .tracking import init_wandb, log_model_artifact, log_test, track_teacher_artifacts
+from .tracking import init_wandb, log_model_artifact, log_test, resolve_for_config, track_teacher_artifacts
 from .utils import as_torch_dataset, collate_fn, compute_metrics, print_confusion
 
 # Re-exported so older imports keep working (`from mtkd4ser.pipeline import ...`)
+from .checkpoints import resolve_checkpoint  # noqa: F401  (CHANGE6)
 from .utils import LOADER_COLUMNS  # noqa: F401  (moved to utils.py in CHANGE11)
 
 
@@ -330,8 +331,7 @@ class Trainer:
             if os.path.isfile(self.last_path) and not cfg.RESUME:
                 print(f"[info] {self.last_path} exists but RESUME=0 – starting a fresh run (it will be overwritten).")
             return 1, -1.0, 0
-        path = resolve_checkpoint(target, save_dir=cfg.SAVE_DIR, wandb_run=self.wandb_run,
-                                  default_project=cfg.WANDB_PROJECT, default_entity=cfg.WANDB_ENTITY)
+        path = resolve_for_config(cfg, target, wandb_run=self.wandb_run)
         if not path or not os.path.isfile(path):
             raise FileNotFoundError(f"Resume checkpoint not found: {target}")
         ckpt = load_checkpoint(path, self.device)

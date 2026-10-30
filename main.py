@@ -32,7 +32,7 @@ import warnings
 import numpy as np
 import torch
 
-from mtkd4ser.checkpoints import checkpoint_config, resolve_checkpoint
+from mtkd4ser.checkpoints import checkpoint_config
 from mtkd4ser.config import Config, parse_args, run_name
 from mtkd4ser.constants import LANG_IDS
 from mtkd4ser.data import load_task_dataset, prepare_features, speaker_folds
@@ -40,14 +40,10 @@ from mtkd4ser.distill import make_router
 from mtkd4ser.models import build_model, load_model_from_checkpoint
 from mtkd4ser.pipeline import Trainer, compute_oof_teacher_logits, compute_teacher_logits
 from mtkd4ser.runtime import pick_device, set_seed
+from mtkd4ser.tracking import resolve_for_config
 
 # Silence only known-noisy third-party warnings (not everything)
 warnings.filterwarnings("ignore", category=FutureWarning, module="transformers")
-
-
-def _resolve(cfg: Config, ref):
-    return resolve_checkpoint(ref, save_dir=cfg.SAVE_DIR, default_project=cfg.WANDB_PROJECT,
-                              default_entity=cfg.WANDB_ENTITY)
 
 
 def teacher_checkpoints(cfg: Config) -> dict[str, list[str]]:
@@ -63,7 +59,7 @@ def teacher_checkpoints(cfg: Config) -> dict[str, list[str]]:
         flag = "--TEACHER_CKPT" if key == "teacher" else f"--TEACHER_{key.upper()}_CKPT"
         paths = []
         for one in (ref.split(",") if ref else [None]):
-            path = _resolve(cfg, one.strip()) if one else None
+            path = resolve_for_config(cfg, one.strip()) if one else None
             if not path or not os.path.isfile(path):
                 raise FileNotFoundError(f"[{cfg.PARADIGM}] teacher checkpoint for '{key}' not found: {one!r} ({flag})")
             _check_teacher_folds(cfg, key, path)
@@ -138,7 +134,7 @@ def main():
     # ------------------------------------------------------------------ evaluation only
     if not cfg.TRAINING:
         ref = cfg.STUDENT_CKPT or os.path.join(cfg.SAVE_DIR, f"{run_name(cfg)}.pth")
-        path = _resolve(cfg, ref)
+        path = resolve_for_config(cfg, ref)
         model, _ = load_model_from_checkpoint(path, device, fallback_backbone=cfg.BACKBONE,
                                               fallback_num_layers=cfg.NUM_LAYERS or None)
         Trainer(cfg, model, splits, device).test(ckpt_path=path)
