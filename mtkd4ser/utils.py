@@ -13,6 +13,13 @@ from .constants import LANG_ID_TO_KEY, NUM_CLASSES
 # Batching
 # ---------------------------------------------------------------------------
 
+LOADER_COLUMNS = ["input_values", "label", "language_id", "idx"]
+
+
+def as_torch_dataset(ds):
+    return ds.with_format("numpy", columns=[c for c in LOADER_COLUMNS if c in ds.column_names])
+
+
 def collate_fn(batch):
     """
     Pad raw waveforms to the longest clip in *this batch* and build an attention mask

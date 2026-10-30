@@ -27,7 +27,6 @@ python summarize_results.py --SAVE_DIR checkpoints
 """
 
 import os
-import random
 import warnings
 
 import numpy as np
@@ -40,25 +39,10 @@ from mtkd4ser.data import load_task_dataset, prepare_features, speaker_folds
 from mtkd4ser.distill import make_router
 from mtkd4ser.models import build_model, load_model_from_checkpoint
 from mtkd4ser.pipeline import Trainer, compute_oof_teacher_logits, compute_teacher_logits
+from mtkd4ser.runtime import pick_device, set_seed
 
 # Silence only known-noisy third-party warnings (not everything)
 warnings.filterwarnings("ignore", category=FutureWarning, module="transformers")
-
-
-def set_seed(seed=42):
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
-
-
-def pick_device():
-    if torch.cuda.is_available():
-        return torch.device("cuda")
-    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
-        return torch.device("mps")
-    return torch.device("cpu")
 
 
 def _resolve(cfg: Config, ref):

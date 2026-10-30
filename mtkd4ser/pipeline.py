@@ -11,7 +11,6 @@ the teachers are removed from GPU memory before the student starts training. Dis
 then costs about the same per epoch as plain fine-tuning, whatever the routing mode.
 """
 
-import contextlib
 import hashlib
 import json
 import math
@@ -31,26 +30,12 @@ from .constants import LABELS, LANG_ID_TO_KEY, NUM_CLASSES
 from .data import speaker_folds
 from .distill import Router, distill_loss
 from .models import SERModel, load_teacher
+from .runtime import autocast, sync
 from .tracking import init_wandb, log_model_artifact, log_test, track_teacher_artifacts
-from .utils import collate_fn, compute_metrics, print_confusion
+from .utils import as_torch_dataset, collate_fn, compute_metrics, print_confusion
 
-LOADER_COLUMNS = ["input_values", "label", "language_id", "idx"]
-
-
-def _as_torch_dataset(ds):
-    return ds.with_format("numpy", columns=[c for c in LOADER_COLUMNS if c in ds.column_names])
-
-
-def _autocast(device, enabled):
-    """fp16 autocast on CUDA only (MPS/CPU autocast support differs across torch versions)."""
-    if enabled and device.type == "cuda":
-        return torch.autocast(device_type="cuda", dtype=torch.float16)
-    return contextlib.nullcontext()
-
-
-def _sync(device):
-    if device.type == "cuda":
-        torch.cuda.synchronize()
+# Re-exported so older imports keep working (`from mtkd4ser.pipeline import ...`)
+from .utils import LOADER_COLUMNS  # noqa: F401  (moved to utils.py in CHANGE11)
 
 
 # ---------------------------------------------------------------------------
@@ -76,21 +61,21 @@ def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> t
 
     t0 = time.time()
     teacher = load_teacher(teacher_ckpt, device, cfg.TEACHER_BACKBONE)
-    loader = DataLoader(_as_torch_dataset(dataset), batch_size=cfg.BATCH_SIZE * 2, shuffle=False,
+    loader = DataLoader(as_torch_dataset(dataset), batch_size=cfg.BATCH_SIZE * 2, shuffle=False,
                         collate_fn=collate_fn, num_workers=cfg.NUM_WORKERS)
     logits = torch.zeros(len(dataset), NUM_CLASSES)
     labels = torch.zeros(len(dataset), dtype=torch.long)
     for batch in tqdm(loader, desc=f"teacher logits ({os.path.basename(teacher_ckpt)})"):
         x = batch["input_values"].to(device)
         m = batch["attention_mask"].to(device)
-        with _autocast(device, cfg.AMP):
+        with autocast(device, cfg.AMP):
             out = teacher(x, m)
         logits[batch["idx"]] = out.float().cpu()
         labels[batch["idx"]] = batch["label"]
     del teacher
     if device.type == "cuda":
         torch.cuda.empty_cache()
-    _sync(device)
+    sync(device)
     secs = time.time() - t0
     torch.save(logits, cache_path)
 
@@ -106,10 +91,10 @@ def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> t
 @torch.no_grad()
 def _teacher_forward(teacher, dataset, device, cfg: Config, logits: torch.Tensor, desc: str):
     """Fill logits[idx] for every row of `dataset` (rows keep their global `idx`)."""
-    loader = DataLoader(_as_torch_dataset(dataset), batch_size=cfg.BATCH_SIZE * 2, shuffle=False,
+    loader = DataLoader(as_torch_dataset(dataset), batch_size=cfg.BATCH_SIZE * 2, shuffle=False,
                         collate_fn=collate_fn, num_workers=cfg.NUM_WORKERS)
     for batch in tqdm(loader, desc=desc):
-        with _autocast(device, cfg.AMP):
+        with autocast(device, cfg.AMP):
             out = teacher(batch["input_values"].to(device), batch["attention_mask"].to(device))
         logits[batch["idx"]] = out.float().cpu()
 
@@ -151,7 +136,7 @@ def compute_oof_teacher_logits(teacher_ckpts: list[str], dataset, device, cfg: C
         del teacher
         if device.type == "cuda":
             torch.cuda.empty_cache()
-    _sync(device)
+    sync(device)
     if torch.isnan(logits).any():
         raise RuntimeError("out-of-fold logits missing for some rows")
     secs = time.time() - t0
@@ -192,12 +177,12 @@ class Trainer:
             weights = torch.tensor([1.0 / counts[l] for l in lids], dtype=torch.double)
             sampler = WeightedRandomSampler(weights, num_samples=len(lids), replacement=True, generator=g)
         pin = device.type == "cuda"
-        self.train_loader = DataLoader(_as_torch_dataset(train_ds), batch_size=cfg.BATCH_SIZE,
+        self.train_loader = DataLoader(as_torch_dataset(train_ds), batch_size=cfg.BATCH_SIZE,
                                        shuffle=sampler is None, sampler=sampler, generator=g,
                                        collate_fn=collate_fn, num_workers=cfg.NUM_WORKERS, pin_memory=pin)
-        self.dev_loader = DataLoader(_as_torch_dataset(splits["dev"]), batch_size=cfg.BATCH_SIZE,
+        self.dev_loader = DataLoader(as_torch_dataset(splits["dev"]), batch_size=cfg.BATCH_SIZE,
                                      shuffle=False, collate_fn=collate_fn, num_workers=cfg.NUM_WORKERS)
-        self.test_loader = DataLoader(_as_torch_dataset(splits["test"]), batch_size=cfg.BATCH_SIZE,
+        self.test_loader = DataLoader(as_torch_dataset(splits["test"]), batch_size=cfg.BATCH_SIZE,
                                       shuffle=False, collate_fn=collate_fn, num_workers=cfg.NUM_WORKERS)
 
         dev_langs = {int(v) for v in splits["dev"]["language_id"]}
@@ -266,7 +251,7 @@ class Trainer:
         n_batches = len(self.train_loader)
         for step, batch in enumerate(tqdm(self.train_loader, desc=f"Ep {epoch} train")):
             x, m, y, lid = self._batch_to(batch)
-            with _autocast(self.device, cfg.AMP):
+            with autocast(self.device, cfg.AMP):
                 s_logits = model(x, m)
             s_logits = s_logits.float()
             loss_ce = self.ce(s_logits, y)
@@ -320,7 +305,7 @@ class Trainer:
         y_true, y_pred, langs, loss_sum = [], [], [], 0.0
         for batch in tqdm(loader, desc=desc):
             x, m, y, lid = self._batch_to(batch)
-            with _autocast(self.device, self.cfg.AMP):
+            with autocast(self.device, self.cfg.AMP):
                 logits = self.model(x, m)
             logits = logits.float()
             loss_sum += self.ce(logits, y).item()
@@ -409,10 +394,10 @@ class Trainer:
         for epoch in range(start_epoch, cfg.N_EPOCHS + 1):
             if self.device.type == "cuda":
                 torch.cuda.reset_peak_memory_stats()
-            _sync(self.device)
+            sync(self.device)
             t0 = self._epoch_t0 = time.time()
             tr = self.train_epoch(epoch)
-            _sync(self.device)
+            sync(self.device)
             secs = time.time() - t0
             self.train_sec += secs
             self._epoch_t0 = None
@@ -527,10 +512,10 @@ class Trainer:
             self.results_path = os.path.join(self.cfg.SAVE_DIR, "results", f"{base}_eval.json")
         if self.writer is None and self.wandb_run is None:
             self._open_logs()
-        _sync(self.device)
+        sync(self.device)
         t0 = time.time()
         te = self.evaluate(self.test_loader, "Test")
-        _sync(self.device)
+        sync(self.device)
         test_secs = time.time() - t0
 
         print(f"\n=== TEST  {self.name} ===")
