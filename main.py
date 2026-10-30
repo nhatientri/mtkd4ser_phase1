@@ -32,76 +32,18 @@ import warnings
 import numpy as np
 import torch
 
-from mtkd4ser.checkpoints import checkpoint_config
-from mtkd4ser.config import Config, parse_args, run_name
+from mtkd4ser.config import parse_args, run_name
 from mtkd4ser.constants import LANG_IDS
 from mtkd4ser.data import load_task_dataset, prepare_features, speaker_folds
 from mtkd4ser.distill import make_router
 from mtkd4ser.models import build_model, load_model_from_checkpoint
-from mtkd4ser.pipeline import Trainer, compute_oof_teacher_logits, compute_teacher_logits
+from mtkd4ser.pipeline import Trainer
 from mtkd4ser.runtime import pick_device, set_seed
+from mtkd4ser.teachers import compute_oof_teacher_logits, compute_teacher_logits, teacher_checkpoints
 from mtkd4ser.tracking import resolve_for_config
 
 # Silence only known-noisy third-party warnings (not everything)
 warnings.filterwarnings("ignore", category=FutureWarning, module="transformers")
-
-
-def teacher_checkpoints(cfg: Config) -> dict[str, list[str]]:
-    """key -> checkpoint paths; more than one path = out-of-fold teachers (OOF_FOLD 1..K, in order)."""
-    if cfg.PARADIGM == "KD":
-        refs = {"teacher": cfg.TEACHER_CKPT}
-    elif cfg.PARADIGM == "MTKD":
-        refs = {"en": cfg.TEACHER_EN_CKPT, "fr": cfg.TEACHER_FR_CKPT}
-    else:
-        return {}
-    out = {}
-    for key, ref in refs.items():
-        flag = "--TEACHER_CKPT" if key == "teacher" else f"--TEACHER_{key.upper()}_CKPT"
-        paths = []
-        for one in (ref.split(",") if ref else [None]):
-            path = resolve_for_config(cfg, one.strip()) if one else None
-            if not path or not os.path.isfile(path):
-                raise FileNotFoundError(f"[{cfg.PARADIGM}] teacher checkpoint for '{key}' not found: {one!r} ({flag})")
-            _check_teacher_folds(cfg, key, path)
-            paths.append(path)
-        if len(paths) > 1:
-            _check_oof_teachers(key, paths)
-        out[key] = paths
-    return out
-
-
-def _check_oof_teachers(key: str, paths: list[str]):
-    """The i-th checkpoint must have been trained with OOF_FOLD=i+1 of the same OOF_K."""
-    for i, path in enumerate(paths):
-        t = checkpoint_config(path) or {}
-        if t.get("OOF_K") != len(paths) or t.get("OOF_FOLD") != i + 1:
-            raise ValueError(f"teacher '{key}' #{i + 1} ({path}) has OOF_K={t.get('OOF_K')}, OOF_FOLD="
-                             f"{t.get('OOF_FOLD')}; expected OOF_K={len(paths)}, OOF_FOLD={i + 1} (list them in order)")
-
-
-def _data_folds(c: dict) -> dict:
-    """The fold fields that decide which speakers a run trains on."""
-    multi = c.get("LINGUALITY") == "Multilingual"
-    folds = {}
-    if multi or c.get("LANGUAGE") == "EN":
-        folds["SESSION"] = c.get("SESSION")
-    if multi or c.get("LANGUAGE") == "FR":
-        folds["CAFE_FOLD"] = c.get("CAFE_FOLD")
-    return folds
-
-
-def _check_teacher_folds(cfg: Config, key: str, path: str):
-    """A teacher trained on another fold has seen this run's dev/test speakers (leakage)."""
-    t_cfg = checkpoint_config(path)
-    if not t_cfg:
-        print(f"[warn] teacher '{key}' ({path}) stores no config – cannot check that it uses the same folds.")
-        return
-    mine = _data_folds(cfg.to_dict())
-    for field, value in _data_folds(t_cfg).items():
-        if field in mine and mine[field] != value:
-            raise ValueError(f"[{cfg.PARADIGM}] teacher '{key}' ({path}) was trained with {field}={value}, but this "
-                             f"run uses {field}={mine[field]}: its training data contains this run's dev/test "
-                             f"speakers. Use a teacher trained on {field}={mine[field]}.")
 
 
 def main():

@@ -5,13 +5,10 @@ pipeline.py – one training loop for FT, KD and MTKD.
   KD    : loss = (1-λ)·CE + λ·KD(student, teacher)                      (K = 1 teacher)
   MTKD  : loss = (1-λ)·CE + λ·Σ_k w_k(sample)·KD(student, teacher_k)   (router decides w)
 
-Teachers are frozen, in eval mode and see un-augmented audio, so their logits are the same
-every epoch. They are therefore computed ONCE (compute_teacher_logits), cached to disk, and
-the teachers are removed from GPU memory before the student starts training. Distillation
-then costs about the same per epoch as plain fine-tuning, whatever the routing mode.
+The teachers' logits are computed once and cached before training (teachers.py); the Trainer
+looks them up through the batch's `idx` column, so teachers never run during training or evaluation.
 """
 
-import hashlib
 import json
 import math
 import os
@@ -27,128 +24,16 @@ from transformers import get_linear_schedule_with_warmup
 from .checkpoints import checkpoint_payload, ensure_dir, load_checkpoint
 from .config import Config, run_name
 from .constants import LABELS, LANG_ID_TO_KEY, NUM_CLASSES
-from .data import speaker_folds
 from .distill import Router, distill_loss
-from .models import SERModel, load_teacher
+from .models import SERModel
 from .runtime import autocast, sync
 from .tracking import init_wandb, log_model_artifact, log_test, resolve_for_config, track_teacher_artifacts
 from .utils import as_torch_dataset, collate_fn, compute_metrics, print_confusion
 
 # Re-exported so older imports keep working (`from mtkd4ser.pipeline import ...`)
 from .checkpoints import resolve_checkpoint  # noqa: F401  (CHANGE6)
+from .teachers import compute_oof_teacher_logits, compute_teacher_logits  # noqa: F401  (moved to teachers.py in CHANGE11)
 from .utils import LOADER_COLUMNS  # noqa: F401  (moved to utils.py in CHANGE11)
-
-
-# ---------------------------------------------------------------------------
-# Teacher logit cache
-# ---------------------------------------------------------------------------
-
-@torch.no_grad()
-def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> tuple[torch.Tensor, float]:
-    """
-    Returns (logits[N, C] indexed by the dataset's `idx` column, seconds spent).
-    Cached under SAVE_DIR/teacher_cache/, keyed by checkpoint file + dataset fingerprint.
-    """
-    st = os.stat(teacher_ckpt)
-    key_src = "|".join([os.path.abspath(teacher_ckpt), str(st.st_size), str(int(st.st_mtime)),
-                        str(getattr(dataset, "_fingerprint", "")), str(len(dataset))])
-    key = hashlib.sha1(key_src.encode()).hexdigest()[:16]
-    cache_dir = os.path.join(cfg.SAVE_DIR, "teacher_cache")
-    os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, f"{key}.pt")
-    if os.path.isfile(cache_path):
-        print(f"[teacher] using cached logits {cache_path}")
-        return torch.load(cache_path), 0.0
-
-    t0 = time.time()
-    teacher = load_teacher(teacher_ckpt, device, cfg.TEACHER_BACKBONE)
-    loader = DataLoader(as_torch_dataset(dataset), batch_size=cfg.BATCH_SIZE * 2, shuffle=False,
-                        collate_fn=collate_fn, num_workers=cfg.NUM_WORKERS)
-    logits = torch.zeros(len(dataset), NUM_CLASSES)
-    labels = torch.zeros(len(dataset), dtype=torch.long)
-    for batch in tqdm(loader, desc=f"teacher logits ({os.path.basename(teacher_ckpt)})"):
-        x = batch["input_values"].to(device)
-        m = batch["attention_mask"].to(device)
-        with autocast(device, cfg.AMP):
-            out = teacher(x, m)
-        logits[batch["idx"]] = out.float().cpu()
-        labels[batch["idx"]] = batch["label"]
-    del teacher
-    if device.type == "cuda":
-        torch.cuda.empty_cache()
-    sync(device)
-    secs = time.time() - t0
-    torch.save(logits, cache_path)
-
-    # Diagnostic: teachers usually saw these exact clips during their own training, so they
-    # tend to be near-certain here – which limits how much "dark knowledge" they transfer.
-    probs = logits.softmax(-1)
-    acc = (probs.argmax(-1) == labels).float().mean().item()
-    print(f"[teacher] {os.path.basename(teacher_ckpt)}: train-set acc={acc:.3f}, "
-          f"mean max-prob={probs.max(-1).values.mean().item():.3f}  ({secs:.0f}s, cached to {cache_path})")
-    return logits, secs
-
-
-@torch.no_grad()
-def _teacher_forward(teacher, dataset, device, cfg: Config, logits: torch.Tensor, desc: str):
-    """Fill logits[idx] for every row of `dataset` (rows keep their global `idx`)."""
-    loader = DataLoader(as_torch_dataset(dataset), batch_size=cfg.BATCH_SIZE * 2, shuffle=False,
-                        collate_fn=collate_fn, num_workers=cfg.NUM_WORKERS)
-    for batch in tqdm(loader, desc=desc):
-        with autocast(device, cfg.AMP):
-            out = teacher(batch["input_values"].to(device), batch["attention_mask"].to(device))
-        logits[batch["idx"]] = out.float().cpu()
-
-
-def compute_oof_teacher_logits(teacher_ckpts: list[str], dataset, device, cfg: Config,
-                               lang_id: int | None) -> tuple[torch.Tensor, float]:
-    """
-    Out-of-fold teacher logits[N, C]. Teacher k (trained with OOF_FOLD=k) labels the own-language
-    train clips of speaker group k, which it never saw; groups come from data.speaker_folds over
-    that language's speakers, as in the teachers' own training. Other-language clips (never seen
-    by any of these teachers) are labelled by teacher 1. Cached like compute_teacher_logits.
-    """
-    k = len(teacher_ckpts)
-    parts = []
-    for p in teacher_ckpts:
-        st = os.stat(p)
-        parts += [os.path.abspath(p), str(st.st_size), str(int(st.st_mtime))]
-    key_src = "|".join(["oof", *parts, str(getattr(dataset, "_fingerprint", "")), str(len(dataset)), str(lang_id)])
-    cache_dir = os.path.join(cfg.SAVE_DIR, "teacher_cache")
-    os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, f"oof_{hashlib.sha1(key_src.encode()).hexdigest()[:16]}.pt")
-    if os.path.isfile(cache_path):
-        print(f"[teacher] using cached out-of-fold logits {cache_path}")
-        return torch.load(cache_path), 0.0
-
-    t0 = time.time()
-    langs = np.asarray(dataset["language_id"])
-    own = np.flatnonzero(langs == lang_id) if lang_id is not None else np.arange(len(dataset))
-    other = np.setdiff1d(np.arange(len(dataset)), own)
-    groups = speaker_folds(np.asarray(dataset["speaker_id"])[own], k)
-    logits = torch.full((len(dataset), NUM_CLASSES), float("nan"))
-    for i, path in enumerate(teacher_ckpts):
-        teacher = load_teacher(path, device, cfg.TEACHER_BACKBONE)
-        rows = own[groups == i + 1]
-        if i == 0 and len(other):
-            rows = np.concatenate([rows, other])
-        _teacher_forward(teacher, dataset.select(rows), device, cfg, logits,
-                         f"oof teacher {i + 1}/{k} ({os.path.basename(path)})")
-        del teacher
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
-    sync(device)
-    if torch.isnan(logits).any():
-        raise RuntimeError("out-of-fold logits missing for some rows")
-    secs = time.time() - t0
-    torch.save(logits, cache_path)
-
-    labels = torch.as_tensor(np.asarray(dataset["label"]))[own]
-    probs = logits[own].softmax(-1)
-    acc = (probs.argmax(-1) == labels).float().mean().item()
-    print(f"[teacher] out-of-fold x{k} ({os.path.basename(teacher_ckpts[0])}, ...): own-language train acc={acc:.3f}, "
-          f"mean max-prob={probs.max(-1).values.mean().item():.3f}  ({secs:.0f}s, cached to {cache_path})")
-    return logits, secs
 
 
 # ---------------------------------------------------------------------------
