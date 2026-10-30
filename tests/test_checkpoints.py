@@ -5,6 +5,8 @@ import torch
 from mtkd4ser.checkpoints import (
     _artifact_refs, _candidates, checkpoint_config, checkpoint_payload, load_checkpoint, resolve_checkpoint,
 )
+from mtkd4ser.config import Config
+from mtkd4ser.tracking import resolve_for_config
 
 
 def test_artifact_refs_name_only():
@@ -74,8 +76,6 @@ def test_payload_roundtrip(tmp_path):
 
 
 def test_resolve_for_config_keeps_an_existing_local_file(tmp_path):
-    from mtkd4ser.config import Config
-    from mtkd4ser.tracking import resolve_for_config
     path = tmp_path / "x.pth"
     path.write_bytes(b"")
     assert resolve_for_config(Config(SAVE_DIR=str(tmp_path)), str(path)) == str(path)
