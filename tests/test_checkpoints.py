@@ -71,3 +71,11 @@ def test_payload_roundtrip(tmp_path):
     model2 = _Tiny()
     model2.model.load_state_dict(ckpt["model_state_dict"])
     assert torch.equal(model2.model.weight, model.model.weight)
+
+
+def test_resolve_for_config_keeps_an_existing_local_file(tmp_path):
+    from mtkd4ser.config import Config
+    from mtkd4ser.tracking import resolve_for_config
+    path = tmp_path / "x.pth"
+    path.write_bytes(b"")
+    assert resolve_for_config(Config(SAVE_DIR=str(tmp_path)), str(path)) == str(path)

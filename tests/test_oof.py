@@ -13,7 +13,7 @@ import pytest
 
 from test_smoke import PROJECT, _make_tiny_backbone
 
-from mtkd4ser.data import speaker_folds
+from mtkd4ser.data import oof_train_split, speaker_folds
 
 
 def test_speaker_folds_disjoint_and_stable():
@@ -25,6 +25,18 @@ def test_speaker_folds_disjoint_and_stable():
     assert np.array_equal(g, speaker_folds(list(reversed(spk)), 2)[::-1])   # order-independent
     with pytest.raises(ValueError):
         speaker_folds(["a", "a"], 2)
+
+
+def test_oof_train_split_drops_one_speaker_group(capsys):
+    from datasets import Dataset
+    spk = ["a", "b", "c", "d", "a", "c"]
+    train = Dataset.from_dict({"speaker_id": spk, "label": list(range(len(spk)))})
+    kept = oof_train_split(train, 2, 1)                                   # groups: {a, b} = 1, {c, d} = 2
+    assert kept["speaker_id"] == ["c", "d", "c"] and kept["label"] == [2, 3, 5]
+    assert "[oof] fold 1/2: training without speakers ['a', 'b'] (3/6 train clips kept)" in capsys.readouterr().out
+    for fold in (0, 3):
+        with pytest.raises(ValueError, match="OOF_FOLD must be 1..2"):
+            oof_train_split(train, 2, fold)
 
 
 def _make_multi_speaker_data(data_dir):

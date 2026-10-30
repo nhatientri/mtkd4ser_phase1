@@ -1,0 +1,51 @@
+"""Teacher checkpoints and the teacher-logit cache (offline, no teacher is run).  Run:  pytest -q tests"""
+
+import os
+
+import torch
+
+from mtkd4ser import teachers
+from mtkd4ser.config import Config
+from mtkd4ser.constants import LANG_IDS, NUM_CLASSES
+
+
+def test_cache_path_pins_the_key_format(tmp_path):
+    # The literals pin the cache-key format (sha1 of the '|'-joined parts, 16 hex): if they change,
+    # every existing SAVE_DIR/teacher_cache/*.pt file stops being hit and teachers re-run.
+    cfg = Config(SAVE_DIR=str(tmp_path))
+    single = ["/ckpt/FT_EN.pth", "123", "1700000000", "fp0", "16"]
+    oof = ["oof", "/ckpt/t_1.pth", "10", "1700000000", "/ckpt/t_2.pth", "11", "1700000001", "fp0", "16", "0"]
+    assert teachers._cache_path(cfg, single) == str(tmp_path / "teacher_cache" / "8f39a93d0325008d.pt")
+    assert teachers._cache_path(cfg, oof, prefix="oof_") == str(tmp_path / "teacher_cache" / "oof_c25cb328bb4802d7.pt")
+    assert os.path.isdir(tmp_path / "teacher_cache")
+
+
+def test_ckpt_stamp(tmp_path):
+    path = tmp_path / "t.pth"
+    path.write_bytes(b"12345")
+    os.utime(path, (1_700_000_000.7, 1_700_000_000.7))
+    assert teachers._ckpt_stamp(str(path)) == [os.path.abspath(path), "5", "1700000000"]
+
+
+def test_stack_teacher_logits_order_and_oof_routing(monkeypatch):
+    N, calls = 3, []
+
+    def single(path, dataset, device, cfg):
+        calls.append(("single", path))
+        return torch.full((N, NUM_CLASSES), float(len(calls))), 1.5
+
+    def oof(paths, dataset, device, cfg, lang_id):
+        calls.append(("oof", tuple(paths), lang_id))
+        return torch.full((N, NUM_CLASSES), float(len(calls))), 2.0
+
+    monkeypatch.setattr(teachers, "compute_teacher_logits", single)
+    monkeypatch.setattr(teachers, "compute_oof_teacher_logits", oof)
+    logits, secs = teachers.stack_teacher_logits({"en": ["en.pth"], "fr": ["f1.pth", "f2.pth"]}, None, "cpu", Config())
+    assert logits.shape == (N, 2, NUM_CLASSES)
+    assert torch.all(logits[:, 0] == 1.0) and torch.all(logits[:, 1] == 2.0)        # dict order = teacher order
+    assert calls == [("single", "en.pth"), ("oof", ("f1.pth", "f2.pth"), LANG_IDS["fr"])]
+    assert secs == 3.5
+
+
+def test_no_teachers_for_fine_tuning():
+    assert teachers.teacher_checkpoints(Config(PARADIGM="FT")) == {}
