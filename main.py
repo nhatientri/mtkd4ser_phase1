@@ -29,17 +29,13 @@ python summarize_results.py --SAVE_DIR checkpoints
 import os
 import warnings
 
-import numpy as np
-import torch
-
 from mtkd4ser.config import parse_args, run_name
-from mtkd4ser.constants import LANG_IDS
-from mtkd4ser.data import load_task_dataset, prepare_features, speaker_folds
+from mtkd4ser.data import load_task_dataset, oof_train_split, prepare_features
 from mtkd4ser.distill import make_router
 from mtkd4ser.models import build_model, load_model_from_checkpoint
 from mtkd4ser.pipeline import Trainer
 from mtkd4ser.runtime import pick_device, set_seed
-from mtkd4ser.teachers import compute_oof_teacher_logits, compute_teacher_logits, teacher_checkpoints
+from mtkd4ser.teachers import stack_teacher_logits, teacher_checkpoints
 from mtkd4ser.tracking import resolve_for_config
 
 # Silence only known-noisy third-party warnings (not everything)
@@ -64,14 +60,7 @@ def main():
     print(raw)
     splits = prepare_features(raw, max_duration=cfg.MAX_DURATION)
     if cfg.OOF_K and cfg.TRAINING:
-        if not 1 <= cfg.OOF_FOLD <= cfg.OOF_K:
-            raise ValueError(f"OOF_FOLD must be 1..{cfg.OOF_K}")
-        groups = speaker_folds(splits["train"]["speaker_id"], cfg.OOF_K)
-        keep = np.flatnonzero(groups != cfg.OOF_FOLD)
-        held = sorted(set(np.asarray(splits["train"]["speaker_id"])[groups == cfg.OOF_FOLD].tolist()))
-        print(f"[oof] fold {cfg.OOF_FOLD}/{cfg.OOF_K}: training without speakers {held} "
-              f"({len(keep)}/{len(groups)} train clips kept)")
-        splits["train"] = splits["train"].select(keep)
+        splits["train"] = oof_train_split(splits["train"], cfg.OOF_K, cfg.OOF_FOLD)
 
     # ------------------------------------------------------------------ evaluation only
     if not cfg.TRAINING:
@@ -85,15 +74,7 @@ def main():
     # ------------------------------------------------------------------ teachers → cached logits
     teacher_logits, router, cache_sec = None, None, 0.0
     if t_ckpts:
-        per_teacher = []
-        for key, paths in t_ckpts.items():
-            if len(paths) == 1:
-                logits, secs = compute_teacher_logits(paths[0], splits["train"], device, cfg)
-            else:
-                logits, secs = compute_oof_teacher_logits(paths, splits["train"], device, cfg, LANG_IDS.get(key))
-            per_teacher.append(logits)
-            cache_sec += secs
-        teacher_logits = torch.stack(per_teacher, dim=1)                       # (N, K, C)
+        teacher_logits, cache_sec = stack_teacher_logits(t_ckpts, splits["train"], device, cfg)   # (N, K, C)
         langs = list(t_ckpts.keys())
         mode = cfg.ROUTING if cfg.PARADIGM == "MTKD" else "uniform"           # KD = 1 teacher
         router = make_router(mode, langs, cfg.COSINE_TAU, cfg.CONF_TAU)

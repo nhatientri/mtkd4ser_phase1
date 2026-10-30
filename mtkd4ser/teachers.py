@@ -21,7 +21,7 @@ from tqdm import tqdm
 
 from .checkpoints import checkpoint_config
 from .config import Config
-from .constants import NUM_CLASSES
+from .constants import LANG_IDS, NUM_CLASSES
 from .data import speaker_folds
 from .models import load_teacher
 from .runtime import autocast, sync
@@ -197,3 +197,16 @@ def compute_oof_teacher_logits(teacher_ckpts: list[str], dataset, device, cfg: C
     print(f"[teacher] out-of-fold x{k} ({os.path.basename(teacher_ckpts[0])}, ...): own-language train acc={acc:.3f}, "
           f"mean max-prob={probs.max(-1).values.mean().item():.3f}  ({secs:.0f}s, cached to {cache_path})")
     return logits, secs
+
+
+def stack_teacher_logits(t_ckpts: dict[str, list[str]], dataset, device, cfg: Config) -> tuple[torch.Tensor, float]:
+    """Cached train-set logits of every teacher in t_ckpts order, stacked to (N, K, C); returns (logits, seconds)."""
+    per_teacher, cache_sec = [], 0.0
+    for key, paths in t_ckpts.items():
+        if len(paths) == 1:
+            logits, secs = compute_teacher_logits(paths[0], dataset, device, cfg)
+        else:
+            logits, secs = compute_oof_teacher_logits(paths, dataset, device, cfg, LANG_IDS.get(key))
+        per_teacher.append(logits)
+        cache_sec += secs
+    return torch.stack(per_teacher, dim=1), cache_sec

@@ -236,3 +236,15 @@ def speaker_folds(speaker_ids, k: int) -> np.ndarray:
         raise ValueError(f"OOF_K={k} needs 2..{len(uniq)} speaker groups ({len(uniq)} speakers)")
     group_of = {spk: g + 1 for g, part in enumerate(np.array_split(np.asarray(uniq), k)) for spk in part}
     return np.asarray([group_of[x] for x in speakers.tolist()])
+
+
+def oof_train_split(train, k: int, fold: int):
+    """The train split without speaker group `fold` of `k` (an out-of-fold teacher run)."""
+    if not 1 <= fold <= k:
+        raise ValueError(f"OOF_FOLD must be 1..{k}")
+    groups = speaker_folds(train["speaker_id"], k)
+    keep = np.flatnonzero(groups != fold)
+    held = sorted(set(np.asarray(train["speaker_id"])[groups == fold].tolist()))
+    print(f"[oof] fold {fold}/{k}: training without speakers {held} "
+          f"({len(keep)}/{len(groups)} train clips kept)")
+    return train.select(keep)
