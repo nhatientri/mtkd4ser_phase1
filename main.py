@@ -20,7 +20,7 @@ python main.py ... --BACKBONE facebook/wav2vec2-base --NUM_LAYERS 4
 python main.py ... --BACKBONE ntu-spml/distilhubert
 
 # 5. Evaluate a saved model
-python main.py --PARADIGM MTKD --LINGUALITY Multilingual --TRAINING 0 --STUDENT_CKPT <path or W&B artifact>
+python main.py --PARADIGM MTKD --LINGUALITY Multilingual --TRAINING 0 --STUDENT_CKPT <path>
 
 # 6. Compare runs
 python summarize_results.py --SAVE_DIR checkpoints
@@ -36,7 +36,6 @@ from mtkd4ser.models import build_model, load_model_from_checkpoint
 from mtkd4ser.pipeline import Trainer
 from mtkd4ser.runtime import pick_device, set_seed
 from mtkd4ser.teachers import stack_teacher_logits, teacher_checkpoints
-from mtkd4ser.tracking import resolve_for_config
 
 # Silence only known-noisy third-party warnings (not everything)
 warnings.filterwarnings("ignore", category=FutureWarning, module="transformers")
@@ -64,8 +63,7 @@ def main():
 
     # ------------------------------------------------------------------ evaluation only
     if not cfg.TRAINING:
-        ref = cfg.STUDENT_CKPT or os.path.join(cfg.SAVE_DIR, f"{run_name(cfg)}.pth")
-        path = resolve_for_config(cfg, ref)
+        path = cfg.STUDENT_CKPT or os.path.join(cfg.SAVE_DIR, f"{run_name(cfg)}.pth")
         model, _ = load_model_from_checkpoint(path, device, fallback_backbone=cfg.BACKBONE,
                                               fallback_num_layers=cfg.NUM_LAYERS or None)
         Trainer(cfg, model, splits, device).test(ckpt_path=path)

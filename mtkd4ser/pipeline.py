@@ -27,11 +27,9 @@ from .constants import LABELS, LANG_ID_TO_KEY, NUM_CLASSES
 from .distill import Router, distill_loss
 from .models import SERModel
 from .runtime import autocast, sync
-from .tracking import init_wandb, log_model_artifact, log_test, resolve_for_config, track_teacher_artifacts
 from .utils import as_torch_dataset, collate_fn, compute_metrics, print_confusion
 
 # Re-exported so older imports keep working (`from mtkd4ser.pipeline import ...`)
-from .checkpoints import resolve_checkpoint  # noqa: F401  (CHANGE6)
 from .teachers import compute_oof_teacher_logits, compute_teacher_logits  # noqa: F401  (moved to teachers.py in CHANGE11)
 from .utils import LOADER_COLUMNS  # noqa: F401  (moved to utils.py in CHANGE11)
 
@@ -103,7 +101,6 @@ class Trainer:
         self.results_path = os.path.join(cfg.SAVE_DIR, "results", f"{self.name}.json")
 
         self.writer = None
-        self.wandb_run = None
 
     # ------------------------------------------------------------------ time budget
     def _budget_progress(self) -> float:
@@ -216,8 +213,8 @@ class Trainer:
             if os.path.isfile(self.last_path) and not cfg.RESUME:
                 print(f"[info] {self.last_path} exists but RESUME=0 – starting a fresh run (it will be overwritten).")
             return 1, -1.0, 0
-        path = resolve_for_config(cfg, target, wandb_run=self.wandb_run)
-        if not path or not os.path.isfile(path):
+        path = target
+        if not os.path.isfile(path):
             raise FileNotFoundError(f"Resume checkpoint not found: {target}")
         ckpt = load_checkpoint(path, self.device)
         self.model.model.load_state_dict(ckpt["model_state_dict"])
@@ -243,8 +240,6 @@ class Trainer:
                 if isinstance(v, (int, float)) and not (isinstance(v, float) and math.isnan(v)):
                     self.writer.add_scalar(k, v, step)
             self.writer.flush()
-        if self.wandb_run is not None:
-            self.wandb_run.log(data, step=step)
 
     @staticmethod
     def _flat(prefix, metrics):
@@ -253,17 +248,10 @@ class Trainer:
     def _open_logs(self):
         from torch.utils.tensorboard import SummaryWriter
         self.writer = SummaryWriter(log_dir=os.path.join(self.cfg.SAVE_DIR, "tb", self.name))
-        self.wandb_run = init_wandb(self.cfg, self.name)
-        if self.wandb_run is not None:
-            track_teacher_artifacts(self.wandb_run, self.cfg)
-            self.wandb_run.summary.update({"params/total": self.model.num_parameters(),
-                                           "params/trainable": self.model.num_parameters(True)})
 
     def _close_logs(self):
         if self.writer is not None:
             self.writer.close()
-        if self.wandb_run is not None:
-            self.wandb_run.finish()
 
     # ------------------------------------------------------------------ main loops
     def fit(self):
@@ -319,13 +307,8 @@ class Trainer:
             torch.save(payload, self.last_path)
             if is_best:
                 torch.save(payload, self.best_path)
-            epoch_path = None
             if cfg.SAVE_ALL_EPOCHS:
-                epoch_path = os.path.join(cfg.SAVE_DIR, f"{self.name}_epoch{epoch}.pth")
-                torch.save(payload, epoch_path)
-            if self.wandb_run is not None and cfg.WANDB_LOG_MODEL and (is_best or epoch_path):
-                log_model_artifact(self.wandb_run, self.best_path if is_best else epoch_path, self.name,
-                                     epoch, sel, best, cfg.PARADIGM, is_best=is_best)
+                torch.save(payload, os.path.join(cfg.SAVE_DIR, f"{self.name}_epoch{epoch}.pth"))
 
             if self.budget_exhausted:
                 print(f"Time budget of {cfg.TIME_BUDGET_MIN:g} min used up during epoch {epoch}")
@@ -395,7 +378,7 @@ class Trainer:
         if ckpt_path:  # evaluation-only: never overwrite the training run's results file
             base = os.path.splitext(os.path.basename(ckpt_path))[0]
             self.results_path = os.path.join(self.cfg.SAVE_DIR, "results", f"{base}_eval.json")
-        if self.writer is None and self.wandb_run is None:
+        if self.writer is None:
             self._open_logs()
         sync(self.device)
         t0 = time.time()
@@ -424,15 +407,5 @@ class Trainer:
             **(extra or {}),
         }
         self._write_results(results)
-
-        if self.wandb_run is not None:
-            log_test(self.wandb_run, te["UR"], te["WR"], te["acc"], te["loss"],
-                            te["_y_true"], te["_y_pred"], LABELS)
-            extra_log = {f"test/{k}": v for k, v in test_metrics.items() if k.startswith(("UR_", "WR_", "acc_"))}
-            extra_log["test/ms_per_clip"] = results["test_ms_per_clip"]
-            self.wandb_run.summary.update(extra_log)
-            if extra and extra.get("efficiency"):
-                self.wandb_run.summary.update({f"efficiency/{k}": v for k, v in extra["efficiency"].items()
-                                               if v is not None})
         self._close_logs()
         return results

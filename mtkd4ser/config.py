@@ -64,17 +64,9 @@ class Config:
     RUN_NAME: str | None = None             # default: built from the config (see run_name())
     STUDENT_CKPT: str | None = None         # checkpoint to evaluate when TRAINING=0
     RESUME: int = 0                         # 1 = resume from SAVE_DIR/<run>_last.pth if it exists
-    RESUME_CKPT: str | None = None          # explicit path or W&B artifact to resume from
+    RESUME_CKPT: str | None = None          # explicit checkpoint path to resume from
     SAVE_ALL_EPOCHS: int = 0
     HF_DATASET_REPO: str | None = None
-
-    # ---- Weights & Biases
-    USE_WANDB: int = 0
-    WANDB_PROJECT: str = "mtkd4ser-phase1"
-    WANDB_ENTITY: str | None = None
-    WANDB_NAME: str | None = None
-    WANDB_RUN_ID: str | None = None
-    WANDB_LOG_MODEL: int = 1
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -87,7 +79,7 @@ CHOICES = {
     "ROUTING": ["language", "uniform", "cosine", "confidence"],
     "SELECT_METRIC": ["auto", "UR", "UR_lang_mean", "WR"],
     "TRAINING": [0, 1], "AMP": [0, 1], "SKIP_TEST": [0, 1], "BALANCE_LANG": [0, 1], "RESUME": [0, 1],
-    "SAVE_ALL_EPOCHS": [0, 1], "USE_WANDB": [0, 1], "WANDB_LOG_MODEL": [0, 1],
+    "SAVE_ALL_EPOCHS": [0, 1],
 }
 
 

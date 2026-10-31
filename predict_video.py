@@ -24,7 +24,7 @@ picture (a soft, toggleable track when ffmpeg lacks libass; audio-only input get
 Default model: $MTKD_MODEL, else checkpoints/models/ckpt/cv_f1_MTKD.pth (the multilingual
 DistilHuBERT student). Get it from Kaggle with
     kaggle kernels output ngnghung/mtkd4ser-cv-f1 -p checkpoints/models --file-pattern 'cv_f1_MTKD\\.pth$'
-Any checkpoint written by main.py works (a teacher too), or a W&B artifact reference.
+Any checkpoint written by main.py works (a teacher too).
 """
 
 import argparse
@@ -33,7 +33,6 @@ import json
 import os
 import sys
 
-from mtkd4ser.checkpoints import resolve_checkpoint
 from mtkd4ser.constants import LABELS
 from mtkd4ser.inference import (EmotionPredictor, clock, fixed_segments, load_audio, speech_segments, to_srt,
                                 write_subtitled_video)
@@ -53,7 +52,7 @@ def _output_path(path: str, out_dir: str) -> str:
 def main(argv=None):
     p = argparse.ArgumentParser(description="Speech emotion recognition on a video or audio file.")
     p.add_argument("input", help="video or audio file (anything ffmpeg reads)")
-    p.add_argument("--model", default=DEFAULT_MODEL, help="checkpoint path or W&B artifact")
+    p.add_argument("--model", default=DEFAULT_MODEL, help="checkpoint path (.pth written by main.py)")
     p.add_argument("--segment", choices=["vad", "fixed"], default="vad", help="speech detection or fixed windows")
     p.add_argument("--window", type=float, default=4.0, help="window length in seconds (--segment fixed)")
     p.add_argument("--max_len", type=float, default=8.0, help="longest speech segment in seconds (--segment vad)")
@@ -74,13 +73,7 @@ def main(argv=None):
     transformers.logging.disable_progress_bar()
 
     model = a.model
-    if not os.path.isfile(model):            # not a local file: maybe a W&B artifact reference
-        try:
-            model = resolve_checkpoint(a.model, save_dir=os.path.dirname(a.model) or ".")
-        except Exception as e:
-            print(f"[warn] W&B lookup failed: {e}")
-            model = None
-    if not model or not os.path.isfile(model):
+    if not os.path.isfile(model):
         sys.exit(f"Model checkpoint not found: {a.model}\n" + __doc__.split("Default model:")[1])
 
     audio = load_audio(a.input)

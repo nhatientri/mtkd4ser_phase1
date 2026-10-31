@@ -25,7 +25,6 @@ from .constants import LANG_IDS, NUM_CLASSES
 from .data import speaker_folds
 from .models import load_teacher
 from .runtime import autocast, sync
-from .tracking import resolve_for_config
 from .utils import as_torch_dataset, collate_fn
 
 
@@ -46,7 +45,7 @@ def teacher_checkpoints(cfg: Config) -> dict[str, list[str]]:
         flag = "--TEACHER_CKPT" if key == "teacher" else f"--TEACHER_{key.upper()}_CKPT"
         paths = []
         for one in (ref.split(",") if ref else [None]):
-            path = resolve_for_config(cfg, one.strip()) if one else None
+            path = one.strip() if one else None
             if not path or not os.path.isfile(path):
                 raise FileNotFoundError(f"[{cfg.PARADIGM}] teacher checkpoint for '{key}' not found: {one!r} ({flag})")
             _check_teacher_folds(cfg, key, path)

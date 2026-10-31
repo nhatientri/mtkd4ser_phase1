@@ -89,12 +89,12 @@ def _resolve(a):                     # comma lists = out-of-fold teacher checkpo
     return ",".join(_resolve_one(x) for x in a.split(",")) if "@teachers/" in a else a
 
 env = dict(os.environ, MTKD_DATA_DIR=f"{WORK}/data", MTKD_CACHE_DIR="/tmp/mtkd_cache",  # input is read-only
-           WANDB_MODE="disabled", PYTHONUNBUFFERED="1")
+           PYTHONUNBUFFERED="1")
 codes = {}
 with open(f"{WORK}/run.log", "w") as log:
     for run, args in JOBS:
         cmd = [sys.executable, "main.py", *[_resolve(a) for a in args], "--SAVE_DIR", SAVE, "--RUN_NAME", run,
-               "--USE_WANDB", "0", "--SKIP_TEST", "0" if LOCK else "1"]
+               "--SKIP_TEST", "0" if LOCK else "1"]
         print("[ark]", " ".join(cmd), flush=True)
         log.write("[ark] " + " ".join(cmd) + "\n")
         p = subprocess.Popen(cmd, cwd=CODE, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

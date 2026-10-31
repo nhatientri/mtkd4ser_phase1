@@ -37,7 +37,6 @@ checkpoints/
 runs/
 tb/
 *.log
-wandb/
 
 # ==============================================================================
 # Environments & Jupyter Notebooks
