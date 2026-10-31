@@ -100,8 +100,6 @@ class Trainer:
         self.last_path = os.path.join(cfg.SAVE_DIR, f"{self.name}_last.pth")
         self.results_path = os.path.join(cfg.SAVE_DIR, "results", f"{self.name}.json")
 
-        self.writer = None
-
     # ------------------------------------------------------------------ time budget
     def _budget_progress(self) -> float:
         used = self.train_sec + (time.time() - self._epoch_t0 if self._epoch_t0 is not None else 0.0)
@@ -233,30 +231,9 @@ class Trainer:
         print(f"[resume] {path}: epoch {start - 1}, best {self.select_key}={best:.4f}")
         return start, best, no_improve
 
-    # ------------------------------------------------------------------ logging
-    def _log(self, data: dict, step: int):
-        if self.writer is not None:
-            for k, v in data.items():
-                if isinstance(v, (int, float)) and not (isinstance(v, float) and math.isnan(v)):
-                    self.writer.add_scalar(k, v, step)
-            self.writer.flush()
-
-    @staticmethod
-    def _flat(prefix, metrics):
-        return {f"{prefix}/{k}": v for k, v in metrics.items() if not k.startswith("_")}
-
-    def _open_logs(self):
-        from torch.utils.tensorboard import SummaryWriter
-        self.writer = SummaryWriter(log_dir=os.path.join(self.cfg.SAVE_DIR, "tb", self.name))
-
-    def _close_logs(self):
-        if self.writer is not None:
-            self.writer.close()
-
     # ------------------------------------------------------------------ main loops
     def fit(self):
         cfg = self.cfg
-        self._open_logs()
         start_epoch, best, no_improve = self._try_resume()
         best_epoch = None
         epoch_secs, epoch_samples, peak_mb = [], [], 0.0
@@ -292,14 +269,7 @@ class Trainer:
                   f"dev UR={va['UR']:.4f} WR={va['WR']:.4f} {lang_str}  "
                   f"[{self.select_key}={sel:.4f}{' *best*' if is_best else ''}]  ({secs:.0f}s)")
 
-            log = {"epoch": epoch, **self._flat("train", tr), **self._flat("val", va),
-                   "best_val_select": best, "time/epoch_sec": secs,
-                   "time/train_samples_per_sec": tr["n_samples"] / max(secs, 1e-9),
-                   "lr": self.scheduler.get_last_lr()[0]}
-            if peak_mb:
-                log["mem/peak_mb"] = peak_mb
-            self._log(log, epoch)
-            history.append({"epoch": epoch, "lr": log["lr"], "sec": secs,
+            history.append({"epoch": epoch, "lr": self.scheduler.get_last_lr()[0], "sec": secs,
                             "train": {k: v for k, v in tr.items() if not k.startswith("_")},
                             "dev": {k: v for k, v in va.items() if not k.startswith("_")}})
 
@@ -371,15 +341,12 @@ class Trainer:
             **extra,
         }
         self._write_results(results)
-        self._close_logs()
         return results
 
     def test(self, extra: dict | None = None, ckpt_path: str | None = None):
         if ckpt_path:  # evaluation-only: never overwrite the training run's results file
             base = os.path.splitext(os.path.basename(ckpt_path))[0]
             self.results_path = os.path.join(self.cfg.SAVE_DIR, "results", f"{base}_eval.json")
-        if self.writer is None:
-            self._open_logs()
         sync(self.device)
         t0 = time.time()
         te = self.evaluate(self.test_loader, "Test")
@@ -407,5 +374,4 @@ class Trainer:
             **(extra or {}),
         }
         self._write_results(results)
-        self._close_logs()
         return results

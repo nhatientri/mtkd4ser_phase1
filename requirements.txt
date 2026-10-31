@@ -21,8 +21,7 @@ numpy>=1.24.0
 pandas>=2.0.0
 scikit-learn>=1.2.0
 
-# Experiment Tracking & Utilities
+# Utilities
 tqdm>=4.65.0
-tensorboard>=2.14.0
 pyarrow>=14.0.0
 pytest>=7.0
