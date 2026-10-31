@@ -3,7 +3,7 @@
 export_to_hf_dataset.py
 -----------------------
 Exports the preformatted SER datasets into Hugging Face Dataset format
-(Apache Arrow via save_to_disk) for ultra-fast, zero-copy training on Colab/GPU.
+(Apache Arrow via save_to_disk) for fast, zero-copy loading during GPU training (Kaggle).
 
 Produces:
 1. data/hf_datasets/combined/

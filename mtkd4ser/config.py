@@ -6,10 +6,7 @@ every field below. The full config is saved inside every checkpoint and results 
 """
 
 import argparse
-import os
 from dataclasses import asdict, dataclass, fields
-
-_DEFAULT_SAVE_DIR = "/content/checkpoints" if os.path.isdir("/content") else "./checkpoints"
 
 
 @dataclass
@@ -60,7 +57,7 @@ class Config:
     OOF_FOLD: int = 0                       # ... and train without group OOF_FOLD (1..K)
 
     # ---- checkpoints / IO
-    SAVE_DIR: str = _DEFAULT_SAVE_DIR
+    SAVE_DIR: str = "./checkpoints"         # ark.py passes its own on Kaggle
     RUN_NAME: str | None = None             # default: built from the config (see run_name())
     STUDENT_CKPT: str | None = None         # checkpoint to evaluate when TRAINING=0
     RESUME: int = 0                         # 1 = resume from SAVE_DIR/<run>_last.pth if it exists

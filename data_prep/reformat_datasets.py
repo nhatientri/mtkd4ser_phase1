@@ -547,11 +547,11 @@ def verify_dataset_integrity(out_base_dir):
 
 
 def create_tarball(out_base_dir, tar_name="data_ser_phase1.tar.gz"):
-    """Create a compressed tarball for easy upload to Google Drive / Colab."""
+    """Create a compressed tarball of the prepared data (to copy it to another machine)."""
     parent_dir = os.path.dirname(out_base_dir)
     dir_name = os.path.basename(out_base_dir)
     tar_path = os.path.join(parent_dir, tar_name)
-    print(f"\nCreating archive {tar_path} for Colab / Drive...")
+    print(f"\nCreating archive {tar_path}...")
     with tarfile.open(tar_path, "w:gz") as tar:
         tar.add(out_base_dir, arcname=dir_name)
     size_mb = os.path.getsize(tar_path) / (1024 * 1024)
@@ -562,16 +562,8 @@ def create_tarball(out_base_dir, tar_name="data_ser_phase1.tar.gz"):
 def main():
     _project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root
     _default_out_dir = os.path.join(_project_dir, "data")
-    _default_iemocap = os.environ.get(
-        "IEMOCAP_IN",
-        "/content/IEMOCAP_full_release" if os.path.isdir("/content/IEMOCAP_full_release")
-        else os.path.join(os.path.dirname(_project_dir), "IEMOCAP_full_release")
-    )
-    _default_cafe = os.environ.get(
-        "CAFE_IN",
-        "/content/CaFE_48k" if os.path.isdir("/content/CaFE_48k")
-        else os.path.join(os.path.dirname(_project_dir), "CaFE_48k")
-    )
+    _default_iemocap = os.environ.get("IEMOCAP_IN", os.path.join(os.path.dirname(_project_dir), "IEMOCAP_full_release"))
+    _default_cafe = os.environ.get("CAFE_IN", os.path.join(os.path.dirname(_project_dir), "CaFE_48k"))
 
     parser = argparse.ArgumentParser(description="Reformat IEMOCAP and CaFE datasets per PDF specs.")
     parser.add_argument("--iemocap_in", default=_default_iemocap,
@@ -581,7 +573,7 @@ def main():
     parser.add_argument("--out_dir", default=_default_out_dir,
                         help="Output directory for unified data structure")
     parser.add_argument("--create_archive", action="store_true", default=False,
-                        help="Create tar.gz archive for Google Drive / Colab")
+                        help="Also write a tar.gz archive of the prepared data")
     args = parser.parse_args()
 
     print("=" * 60)
@@ -617,7 +609,7 @@ def main():
         except Exception as e:
             print(f"Note: Could not create symlink {alt_data_dir}: {e}")
 
-    # 6. Create archive for Colab
+    # 6. Optional archive of the prepared data
     if args.create_archive:
         create_tarball(args.out_dir)
 

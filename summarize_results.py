@@ -58,7 +58,7 @@ def load(save_dir: str) -> pd.DataFrame:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--SAVE_DIR", default="/content/checkpoints" if os.path.isdir("/content") else "./checkpoints")
+    p.add_argument("--SAVE_DIR", default="./checkpoints")
     p.add_argument("--csv", default=None)
     p.add_argument("--group", action="store_true", help="aggregate over seeds and folds")
     p.add_argument("--filter", default=None, help="regex on run name")
