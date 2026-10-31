@@ -1,12 +1,11 @@
 # MTKD4SER: Multi-Teacher Knowledge Distillation for Speech Emotion Recognition
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/username/mtkd4ser_phase1/blob/main/notebooks/MTKD4SER_Google_Colab.ipynb)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
 [![HuggingFace](https://img.shields.io/badge/Hugging%20Face-Transformers%20%26%20Datasets-yellow.svg)](https://huggingface.co/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 
-An optimized, language-aware **Multi-Teacher Knowledge Distillation (MTKD)** framework for **Speech Emotion Recognition (SER)**. This codebase is fully engineered for research reproducibility and optimized for execution on **Google Colab Free Tier (Nvidia T4 GPU / 15 GB VRAM)**.
+An optimized, language-aware **Multi-Teacher Knowledge Distillation (MTKD)** framework for **Speech Emotion Recognition (SER)**. This codebase is engineered for research reproducibility. Training runs on **Kaggle GPUs (Nvidia T4, 16 GB)** through `autoresearch/kaggle/ark.py`; a laptop only needs to run the tests.
 
 ---
 
@@ -22,7 +21,7 @@ An optimized, language-aware **Multi-Teacher Knowledge Distillation (MTKD)** fra
 - **Correct padding**: clips are padded per batch with an attention mask, so padding is ignored by attention and by the classifier's mean-pooling.
 - **Per-language evaluation**: dev/test report UR for EN and FR separately; multilingual runs pick their best epoch on the mean per-language dev UR.
 - **Speaker-independent splits**: leave-one-session-out on IEMOCAP, leave-two-speakers-out on CaFE (6 folds).
-- **Efficiency logging**: every run writes `SAVE_DIR/results/<run>.json` (test UR overall/EN/FR, parameters, sec/epoch, samples/s, peak GPU memory, test ms/clip); `summarize_results.py` tabulates them.
+- **Results and efficiency logging**: every run writes `SAVE_DIR/results/<run>.json` (test UR overall/EN/FR, per-epoch train/dev `history`, parameters, sec/epoch, samples/s, peak GPU memory, test ms/clip); `summarize_results.py` tabulates them.
 
 ---
 
@@ -40,8 +39,7 @@ mtkd4ser_phase1/
 │   ├── teachers.py         # teacher checkpoints, fold/OOF leakage checks, cached train-set teacher logits
 │   ├── pipeline.py         # one Trainer for FT / KD / MTKD
 │   ├── runtime.py          # seeding, device choice, CUDA autocast / sync
-│   ├── checkpoints.py      # checkpoint format/loading, local path or W&B artifact resolution
-│   ├── tracking.py         # W&B run logging (init, teacher lineage, model artifacts, test metrics)
+│   ├── checkpoints.py      # checkpoint file format and loading
 │   ├── utils.py            # loader columns, collate (padding + mask), metrics (incl. per-language UR)
 │   └── inference.py        # emotion timeline + subtitles for any video / audio file
 ├── summarize_results.py    # compare finished runs (accuracy + efficiency)
@@ -51,9 +49,8 @@ mtkd4ser_phase1/
 │   ├── export_to_hf_dataset.py # CSV splits → Hugging Face Arrow datasets
 │   └── upload_to_hf.py         # push Arrow datasets to a private HF Hub repo
 ├── autoresearch/           # Kaggle autoresearch loop: protocol, recipes, ark.py runner, rigor.py
-├── changes/                # CHANGE1.md … CHANGE11.md: change log (design decisions, fixed bugs)
-├── tests/                  # pytest: routing/loss, batching/metrics, teachers, split leakage, offline smoke run
-└── notebooks/MTKD4SER_Google_Colab.ipynb
+├── changes/                # CHANGE1.md … CHANGE12.md: change log (design decisions, fixed bugs)
+└── tests/                  # pytest: routing/loss, batching/metrics, teachers, split leakage, offline smoke run
 ```
 
 Losses (λ = `LAMBDA_KD`, T = `TEMPERATURE`):
@@ -84,7 +81,7 @@ python -m pytest -q tests              # unit tests + an offline end-to-end smok
 ```bash
 python data_prep/reformat_datasets.py --iemocap_in /path/to/IEMOCAP_full_release --cafe_in /path/to/CaFE_48k --out_dir ./data
 python data_prep/export_to_hf_dataset.py --data_dir ./data --out_dir ./data/hf_datasets [--all_cafe_folds]
-python data_prep/upload_to_hf.py --repo_id <user>/mtkd4ser-phase1 [--all_sessions] [--all_cafe_folds]   # for Colab
+python data_prep/upload_to_hf.py --repo_id <user>/mtkd4ser-phase1 [--all_sessions] [--all_cafe_folds]   # for the Kaggle data kernel
 ```
 
 Loaders look for, in order: local Arrow (`data/hf_datasets/`), the reformatted CSV splits, then the HF Hub repo
@@ -96,7 +93,7 @@ Loaders look for, in order: local Arrow (`data/hf_datasets/`), the reformatted C
 
 Run names encode the setup, e.g. `FT_Monolingual_EN_S1_wav2vec2-base_seed42` or
 `MTKD_language_Multilingual_ENFR_S1F1_distilhubert_seed42`. Checkpoints: `SAVE_DIR/<run>.pth` (best) and `<run>_last.pth`.
-A run starts fresh unless you pass `--RESUME 1` or `--RESUME_CKPT <path | W&B artifact>`.
+A run starts fresh unless you pass `--RESUME 1` or `--RESUME_CKPT <path>`.
 
 ### 1. Teachers and baselines
 ```bash
@@ -128,7 +125,7 @@ Choose routing methods on a small student, then confirm the winner with the full
 
 ### 4. Evaluate and compare
 ```bash
-python main.py --PARADIGM MTKD --LINGUALITY Multilingual --TRAINING 0 --STUDENT_CKPT <path | W&B artifact>
+python main.py --PARADIGM MTKD --LINGUALITY Multilingual --TRAINING 0 --STUDENT_CKPT <path>
 python summarize_results.py --SAVE_DIR checkpoints            # one row per run
 python summarize_results.py --SAVE_DIR checkpoints --group    # mean ± std over seeds and folds
 ```
@@ -138,16 +135,8 @@ For reportable numbers, run all IEMOCAP sessions (`--SESSION 1..5`) and CaFE fol
 ### Useful flags
 `--AMP 1` fp16 on CUDA · `--ACCUM_STEPS` gradient accumulation · `--WARMUP_RATIO` · `--MAX_DURATION` clip length cap ·
 `--SELECT_METRIC auto|UR|UR_lang_mean|WR` · `--SAVE_ALL_EPOCHS 1` keep every epoch (≈1.1 GB each for wav2vec2-base) ·
-`--USE_WANDB 1` Weights & Biases logging · `--TIME_BUDGET_MIN 20` stop after 20 min of training, with warmup/decay
+`--TIME_BUDGET_MIN 20` stop after 20 min of training, with warmup/decay
 following the clock instead of `N_EPOCHS` (fixed-compute comparisons, see `changes/CHANGE7.md`).
-
-### Running on Colab from VS Code
-- **Colab VS Code extension** (interactive): open `notebooks/MTKD4SER_Google_Colab.ipynb`, then *Select Kernel → Colab →
-  Auto Connect* with a T4. Colab Secrets (`userdata.get`) do not work in the extension yet, so the auth cells fall back
-  to the `HF_TOKEN` / `WANDB_API_KEY` environment variables and then to a hidden password prompt.
-- **`colab` CLI** (`pip install google-colab-cli`, scripted runs): `colab new -s mtkd --gpu T4`, `colab upload`,
-  `colab exec -s mtkd -f script.py`, `colab stop -s mtkd`. To authenticate the CLI, run
-  `gcloud auth application-default login` with the scopes listed in `colab skill`.
 
 ### Cloud autoresearch on Kaggle
 An agent (Claude Code) can improve the recipe on its own, following Karpathy's *autoresearch* loop: change one thing, run a fixed-time training on a Kaggle T4, keep the change only if dev improves (checked over several seeds), and repeat. Teachers are tuned first (phase A), locked, and then the MTKD student is tuned (phase B). The agent never sees test metrics: it passes `--SKIP_TEST 1`, so the results JSON holds only dev metrics, per-epoch `history`, the dev confusion matrix and per-clip predictions.
@@ -187,12 +176,6 @@ python predict_video.py talk.mp4 --srt talk.srt --video-out talk_sub.mp4
 - **Model:** `--model <checkpoint>` takes any `.pth` written by `main.py`, a teacher included. The default is `$MTKD_MODEL`, else `checkpoints/models/ckpt/cv_f1_MTKD.pth`: the multilingual DistilHuBERT student, which needs no language flag. Get it from Kaggle with `kaggle kernels output ngnghung/mtkd4ser-cv-f1 -p checkpoints/models --file-pattern 'cv_f1_MTKD\.pth$'`.
 - **Requires** `ffmpeg` on the PATH (macOS: `brew install ffmpeg`).
 - **What it hears:** the voice only, not the picture. It knows 4 classes (anger, happiness, neutral, sadness) and was trained on acted English and French speech, so expect lower accuracy on noisy or music-heavy audio. Measured test UR of the default model on unseen speakers: about 0.66 for English and 0.81 for French (fold 1).
-
-## Experiment Monitoring
-
-```bash
-tensorboard --logdir ./checkpoints/tb
-```
 
 ---
 
