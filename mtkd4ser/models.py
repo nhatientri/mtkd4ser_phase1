@@ -12,6 +12,7 @@ Because distillation only matches the 4 output logits, the student can be any si
   --BACKBONE facebook/wav2vec2-base                  (95M, same as the teachers)
   --BACKBONE facebook/wav2vec2-base --NUM_LAYERS 4   (pretrained, first 4 transformer layers)
   --BACKBONE ntu-spml/distilhubert                   (24M, 2 transformer layers)
+  --BACKBONE mfcc-cnn                                (0.3M, MFCC + small CNN from scratch; see mfcc.py)
 """
 
 import os
@@ -22,6 +23,8 @@ from transformers import AutoFeatureExtractor, AutoModelForAudioClassification
 
 from .checkpoints import load_checkpoint
 from .constants import ID2LABEL, LABEL2ID, NUM_CLASSES
+
+MFCC_BACKBONE = "mfcc-cnn"
 
 
 class SERModel(nn.Module):
@@ -55,6 +58,12 @@ class SERModel(nn.Module):
 
 
 def build_model(backbone: str, num_layers: int | None = None, device="cpu") -> SERModel:
+    if backbone == MFCC_BACKBONE:
+        if num_layers:
+            raise ValueError(f"--NUM_LAYERS truncates transformer backbones; it has no meaning for {MFCC_BACKBONE}")
+        from .mfcc import MFCCClassifier  # imported here so only MFCC runs need torchaudio
+        # the MFCC model normalises its own features, so the waveform is passed through as is
+        return SERModel(MFCCClassifier(), False, backbone, None).to(device)
     kwargs = {}
     if num_layers:
         kwargs["num_hidden_layers"] = int(num_layers)

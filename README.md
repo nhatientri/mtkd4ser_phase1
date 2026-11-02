@@ -118,9 +118,12 @@ python main.py --PARADIGM MTKD --LINGUALITY Multilingual --ROUTING language \
 | `--BACKBONE facebook/wav2vec2-base --NUM_LAYERS 6` | ~52M | ~0.6× |
 | `--BACKBONE facebook/wav2vec2-base --NUM_LAYERS 4` | ~38M | ~0.45× |
 | `--BACKBONE ntu-spml/distilhubert` | ~24M | ~0.35× |
+| `--BACKBONE mfcc-cnn` (not pretrained, CHANGE13) | ~0.3M | ≪ 0.1× |
 
 \*Estimated from FLOPs (frozen CNN front-end forward + transformer forward/backward); measure the real numbers with
 `summarize_results.py`. Smaller students usually need a slightly higher learning rate (e.g. 5e-5 – 1e-4).
+`mfcc-cnn` is a baseline without pretraining (MFCC features + a small CNN, `mtkd4ser/mfcc.py`). It trains from
+scratch, so use a much higher learning rate (about `--LEARNING_RATE 1e-3`); `--NUM_LAYERS` doesn't apply to it.
 Choose routing methods on a small student, then confirm the winner with the full-size one.
 
 ### 4. Evaluate and compare

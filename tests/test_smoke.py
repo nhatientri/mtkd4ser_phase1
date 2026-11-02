@@ -113,6 +113,14 @@ def test_pipeline_end_to_end(env):
         assert r["params_total"] < _results(env, f"FT_Multilingual_ENFR_S1F1_{tag}_seed42")["params_total"]
         assert r["efficiency"]["avg_epoch_train_sec"] is not None
 
+    # MFCC baseline student (CHANGE13): no download, plugs into FT and MTKD like any backbone
+    _run(env, "--PARADIGM", "FT", "--LINGUALITY", "Multilingual", "--BACKBONE", "mfcc-cnn")
+    _run(env, "--PARADIGM", "MTKD", "--LINGUALITY", "Multilingual", "--ROUTING", "language", "--BACKBONE", "mfcc-cnn",
+         "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr)
+    r = _results(env, "MTKD_language_Multilingual_ENFR_S1F1_mfcc-cnn_seed42")
+    assert r["model_config"] == {"backbone": "mfcc-cnn", "num_layers": None}
+    assert r["params_total"] < 1_000_000
+
     # a teacher from another fold has seen this run's test speakers → refused before data loading
     cmd = [sys.executable, os.path.join(PROJECT, "main.py"), "--BACKBONE", env["backbone"], "--SAVE_DIR", env["save"],
            "--PARADIGM", "MTKD", "--LINGUALITY", "Multilingual", "--CAFE_FOLD", "2",

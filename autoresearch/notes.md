@@ -124,4 +124,23 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - **Conclusion:** with these teachers, MTKD doesn't improve the 4×-smaller multilingual student on average. There is a small, fairly consistent EN gain. FR is dominated by fold/speaker variance.
   - The single-fold dev results (S1F1) overstated FR effects: the FR dev→test gap is up to 0.3.
 
+### C001_mfccFT / C002_mfccMTKD – MFCC student (CHANGE13, written 2026-11-02, before any code)
+- **Change:** a new student card, `--BACKBONE mfcc-cnn`. It computes 40 MFCCs + Δ + ΔΔ (25 ms window, 10 ms hop), normalises them per clip over real frames, runs 4 × Conv1d(128, k=5) blocks, mean-pools over real frames and outputs 4 classes (about 0.3M params, trained from scratch). Phase-B settings otherwise: S1F1, 15 min, 3 seeds, LR 1e-3.
+- **Observed:** the KD ceiling is low because the EN teacher (about 0.69 test) is barely stronger than the 24M DistilHuBERT student (about 0.70 EN dev), so there is little to distil (see OOF above). A much weaker student leaves a larger teacher–student gap.
+- **Mechanism:**
+  - Q1: without pretraining, a small CNN on MFCCs learns emotion only from about 4k labelled clips. MFCCs also discard most pitch detail.
+  - Q2: a larger teacher–student gap means the teachers' soft labels carry more information the student lacks.
+- **Prediction:**
+  - Q1 (C001, FT): dev UR_lang_mean ≥ 10 pt below B001 (0.680), i.e. ≤ 0.58.
+  - Q2 (C002, MTKD vs C001): gain > +0.3, the gain DistilHuBERT got (B002), ideally ≥ +2 pt.
+  - Secondary signal: the gain should come mostly from EN, where the teacher/student gap is largest.
+- **Falsified if:** C001 is within 5 pt of B001 (MFCC nearly as good), or C002 − C001 has a CI that includes 0 with 3 seeds.
+- **Detectable?:**
+  - Q1: yes. The 3v3 CI half-width in phase B is about ±1.8 pt, far below a 10-pt gap.
+  - Q2: only if the gain is ≥ 2 pt. Otherwise it needs the 5-fold check.
+- **Evidence:**
+  - Q1, **exploratory:** no directly comparable MFCC-CNN result with speaker-independent 4-class IEMOCAP and UA was found in a light search. Neumann & Vu 2017 (https://arxiv.org/abs/1706.00612) compare acoustic input features for a CNN on IEMOCAP, but the abstract gives no protocol or numbers. Similarity is unknown.
+  - Q2, **analogous:** Kounadis-Bastian et al. 2024, Wav2Small (https://arxiv.org/abs/2408.13920) distil a WavLM/wav2vec2 teacher into tiny (72K-param) students. The abstract says training small models on human labels alone was unsuccessful. Setting: dimensional SER (A/D/V, CCC), MSP-Podcast, no head-to-head numbers in the abstract, so similarity is medium.
+- **Tried before:** no (students so far: DistilHuBERT, wav2vec2-L3).
+
 ## Needs human
