@@ -142,5 +142,21 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - Q1, **exploratory:** no directly comparable MFCC-CNN result with speaker-independent 4-class IEMOCAP and UA was found in a light search. Neumann & Vu 2017 (https://arxiv.org/abs/1706.00612) compare acoustic input features for a CNN on IEMOCAP, but the abstract gives no protocol or numbers. Similarity is unknown.
   - Q2, **analogous:** Kounadis-Bastian et al. 2024, Wav2Small (https://arxiv.org/abs/2408.13920) distil a WavLM/wav2vec2 teacher into tiny (72K-param) students. The abstract says training small models on human labels alone was unsuccessful. Setting: dimensional SER (A/D/V, CCC), MSP-Podcast, no head-to-head numbers in the abstract, so similarity is medium.
 - **Tried before:** no (students so far: DistilHuBERT, wav2vec2-L3).
+- **Outcome (2026-11-02, commit 5b91db4, 113 GPU-min for both):**
+  - **Q1 HELD.** C001 dev UR_lang_mean 0.532/0.543/0.565 = **0.547**, **−13.3 pt vs B001** (rigor CI [−20.0, −7.0], P(gain>0)=0.001). EN 0.541, FR 0.552.
+    - The curve shows heavy overfitting. Train UR reaches 1.00, but dev plateaus around 0.50–0.55 from about epoch 10. The model runs about 63 epochs in 15 min, vs 11 for DistilHuBERT.
+    - Caveat: the best-dev pick is a max over about 63 noisy epochs (vs 11), which flatters MFCC. The true gap is likely a bit larger than 13 pt.
+    - Confusion: happiness ↔ neutral and sadness → neutral/happiness dominate, like B001 but worse.
+  - **Q2 FAILED.** C002 0.543/0.542/0.529 = **0.538**, **−0.8 pt vs C001** (CI [−4.5, +2.8], P=0.32), not significant. The prediction (> +0.3, ideally ≥ +2) did not hold.
+    - **Secondary signal held in direction:** EN **+2.8** (CI [−0.1, +5.9], P=0.97, just short of significance), FR **−4.5** (CI [−10.7, +1.8], P=0.09).
+    - This is the same split as DistilHuBERT in the cross-fold check (EN +1.7, FR −1.7), but about twice as large on both sides.
+    - In C002, FR dev falls over training (about 0.50 at epoch 9–15, about 0.35–0.40 by the end), while FT's FR stays around 0.50–0.55.
+  - **Learned:**
+    - A weaker student did not make MTKD pay off overall. The EN teacher helps more when the gap is larger (supports the "EN gap" mechanism), but the FR teacher actively hurts, so the two cancel.
+    - The FR harm now looks systematic, not just fold noise: it appears with both students.
+  - **Next ideas** (each needs its own hypothesis):
+    - (a) KD from the EN teacher only: FR clips get CE only. This isolates whether the FR teacher's soft labels are the problem.
+    - (b) Calibrate or soften the FR teacher (it was trained on these exact clips, so its train-set logits are near one-hot and overconfident).
+    - (c) Regularise the MFCC student (SpecAugment-style masking, a smaller network) before using it as a KD testbed.
 
 ## Needs human
