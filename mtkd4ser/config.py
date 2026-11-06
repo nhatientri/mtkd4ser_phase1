@@ -67,6 +67,11 @@ class Config:
     # 1 = within-language waveform mixup on train batches (λ ~ U(0,1)); with teachers, they run online on the
     # same mixed audio instead of using cached logits ("function matching", B017)
     MIXUP: int = 0
+    # >0 = add this many unlabelled French speech segments (MLS French "9_hours" subset, public, CC-BY 4.0) to
+    # the train split. Their label term uses the routed teachers' prediction instead of a label (B021). Needs teachers.
+    TRANSFER_FR: int = 0
+    TRANSFER_SEG_SEC: float = 4.0           # segment length cut from each MLS clip (one per clip)
+    TRANSFER_TARGET: str = "soft"           # soft = teachers' T=1 distribution | hard = its top-1 (self-training control)
 
     # ---- checkpoints / IO
     SAVE_DIR: str = "./checkpoints"         # ark.py passes its own on Kaggle
@@ -89,6 +94,7 @@ CHOICES = {
     "SELECT_METRIC": ["auto", "UR", "UR_lang_mean", "WR"],
     "TRAINING": [0, 1], "AMP": [0, 1], "SKIP_TEST": [0, 1], "BALANCE_LANG": [0, 1], "RESUME": [0, 1],
     "SAVE_ALL_EPOCHS": [0, 1], "TEACHER_DEV_DIAG": [0, 1], "KD_GATE": ["none", "label"], "MIXUP": [0, 1],
+    "TRANSFER_TARGET": ["soft", "hard"],
 }
 
 
@@ -132,4 +138,6 @@ def run_name(cfg: Config) -> str:
     parts += [cfg.LINGUALITY, data_tag, model_tag, f"seed{cfg.SEED}"]
     if cfg.OOF_K:
         parts.append(f"oof{cfg.OOF_FOLD}of{cfg.OOF_K}")
+    if cfg.TRANSFER_FR:
+        parts.append(f"tfr{cfg.TRANSFER_FR}" + ("h" if cfg.TRANSFER_TARGET == "hard" else ""))
     return "_".join(parts)

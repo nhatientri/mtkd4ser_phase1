@@ -53,7 +53,7 @@ Data prep (`data_prep/`): `reformat_datasets.py` (raw audio → 16 kHz, 4 classe
 
 ## Repo notes
 
-- `changes/CHANGE1.md`–`CHANGE14.md` record design decisions and bugs that were fixed. Add a new `changes/CHANGE<N>.md` for each significant change. Read `changes/CHANGE5.md` before changing routing, padding, resume logic or run naming.
+- `changes/CHANGE1.md`–`CHANGE15.md` record design decisions and bugs that were fixed. Add a new `changes/CHANGE<N>.md` for each significant change. Read `changes/CHANGE5.md` before changing routing, padding, resume logic or run naming.
 - CHANGE11 moved code between modules (teacher code to `teachers.py`, runtime helpers to `runtime.py`). Moved names stay importable from their old module through commented re-exports, e.g. `from mtkd4ser.pipeline import compute_teacher_logits`; new code imports from the new module.
 - `SAVE_DIR` defaults to `./checkpoints`; `ark.py` passes its own on Kaggle. `data/` and checkpoints are gitignored.
 - `autoresearch/` holds the Kaggle autoresearch loop (CHANGE8). `program.md` is the agent protocol, `kaggle/ark.py` builds, submits and fetches Kaggle GPU kernels, `kaggle/crossfold.py` builds per-fold kernels (`screen` for dev-only multi-fold experiments), `rigor.py` is the keep check (a hierarchical bootstrap over folds → seeds → clips, CHANGE14), and `kd_diag.py` analyses teacher soft labels and student–teacher agreement offline. Kernels with two GPUs run two jobs at a time. Experiments pass `--SKIP_TEST 1`, so the loop only sees dev metrics. `tests/test_ark.py` runs the generated kernel offline. If you change the CLI or the results JSON, update that test as well.

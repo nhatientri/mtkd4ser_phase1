@@ -27,7 +27,7 @@ from transformers import get_linear_schedule_with_warmup
 from .checkpoints import checkpoint_payload, ensure_dir, load_checkpoint
 from .config import Config, run_name
 from .constants import LABELS, LANG_ID_TO_KEY, LANG_IDS, NUM_CLASSES
-from .distill import Router, kd_objective
+from .distill import Router, kd_objective, label_or_teacher_ce
 from .models import SERModel
 from .runtime import autocast, sync
 from .utils import as_torch_dataset, collate_fn, compute_metrics, mix_within_language, print_confusion
@@ -169,6 +169,8 @@ class Trainer:
                 w = self.router(s_logits.detach(), t_logits, lid)                     # (B,K)
                 if self.live_teachers:
                     tot["t_conf"] += (t_logits.softmax(-1).max(-1).values * w).sum(1).mean().item()
+                if cfg.TRANSFER_FR:          # B021: unlabelled clips take the teachers' prediction as target
+                    ce_i = label_or_teacher_ce(s_logits, y, t_logits, w, cfg.TRANSFER_TARGET)
                 keep = self.kd_keep                                                   # (K,) or None
                 if cfg.KD_GATE == "label":   # B015: no KD from a teacher whose top-1 is wrong on this clip
                     gate = (t_logits.argmax(dim=-1) == y.unsqueeze(1)).float()        # (B,K)
@@ -194,9 +196,10 @@ class Trainer:
 
             tot["loss"] += loss.item()
             tot["loss_ce"] += loss_ce.item()
-            y_true += y_seen.tolist()
-            y_pred += s_logits.argmax(-1).tolist()
-            langs += lid.tolist()
+            lab = y_seen >= 0                                # train metrics over labelled clips only (B021)
+            y_true += y_seen[lab].tolist()
+            y_pred += s_logits.argmax(-1)[lab].tolist()
+            langs += lid[lab].tolist()
             n_seen += len(y)
             n_done = step + 1
             if self.budget_exhausted:

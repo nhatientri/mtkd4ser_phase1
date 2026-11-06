@@ -60,6 +60,25 @@ def _make_data(data_dir):
                  "test": split("te", 8, 2, "fr_c")}).save_to_disk(os.path.join(hf, "cafe"))
 
 
+def _make_mls_parquet(root):
+    """A tiny parquet laid out like MLS French (audio = {bytes: FLAC, path}, speaker_id), 8 clips of 0.3–1.2 s."""
+    import io
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    import soundfile as sf
+    rng = np.random.default_rng(1)
+    audio = []
+    for i in range(8):
+        buf = io.BytesIO()
+        sf.write(buf, (0.1 * rng.standard_normal(int(16000 * (0.3 + 0.12 * i)))).astype(np.float32), 16000,
+                 format="FLAC")
+        audio.append({"bytes": buf.getvalue(), "path": f"{i}.flac"})
+    path = str(root / "mls_fr.parquet")
+    pq.write_table(pa.table({"audio": audio, "speaker_id": [str(i % 3) for i in range(8)]}), path)
+    return path
+
+
 @pytest.fixture(scope="module")
 def env(tmp_path_factory):
     pytest.importorskip("transformers")
@@ -160,6 +179,16 @@ def test_pipeline_end_to_end(env):
     assert 0.25 <= h[-1]["train"]["t_conf"] <= 1.0 and h[-1]["train"]["loss_kd"] > 0
     _run(env, "--PARADIGM", "FT", "--LINGUALITY", "Multilingual", "--SKIP_TEST", "1", "--MIXUP", "1",
          "--RUN_NAME", "mix_ft")
+    # unlabelled French transfer set (B021), from a synthetic MLS-style parquet instead of the Hub
+    tenv = dict(env, env=dict(env["env"], MTKD_TRANSFER_PARQUET=_make_mls_parquet(env["root"])))
+    for target in ("soft", "hard"):
+        _run(tenv, "--PARADIGM", "MTKD", "--LINGUALITY", "Multilingual", "--ROUTING", "language", "--NUM_LAYERS", "1",
+             "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SKIP_TEST", "1", "--TRANSFER_FR", "6",
+             "--TRANSFER_SEG_SEC", "0.5", "--TRANSFER_TARGET", target, "--RUN_NAME", f"transfer_{target}")
+        tres = _results(env, f"transfer_{target}")
+        assert tres["history"][-1]["train"]["n_samples"] == 24 + 16 + 6
+        tr = tres["teacher_diag"]["train"]["fr"]
+        assert tr["transfer_fr"]["n"] == 6 and tr["fr"]["n"] == 16 and abs(sum(tr["transfer_fr"]["top1_share"]) - 1) < 1e-6
     assert plain["dev_predictions"]["probs"] == r["dev_predictions"]["probs"]
 
     # evaluation only (architecture rebuilt from the checkpoint's model_config)

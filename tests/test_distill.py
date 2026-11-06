@@ -149,3 +149,21 @@ def test_kd_objective_ce_override():
     other = ce_i * 0 + 2.0
     loss = kd_objective(s, y, t, w, 0.25, 5.0, ce_i=other)[0]
     assert torch.allclose(loss, 0.75 * 2.0 + 0.25 * distill_loss(s, t, w, 5.0))
+
+
+def test_label_or_teacher_ce_uses_teacher_only_on_unlabelled_clips():
+    import torch.nn.functional as F
+    from mtkd4ser.distill import label_or_teacher_ce
+    torch.manual_seed(0)
+    s, t = torch.randn(4, 4), torch.randn(4, 2, 4)
+    w = torch.tensor([[1.0, 0.0], [0.0, 1.0], [0.5, 0.5], [0.0, 1.0]])
+    y = torch.tensor([2, -1, 1, -1])
+    soft = label_or_teacher_ce(s, y, t, w, "soft")
+    hard = label_or_teacher_ce(s, y, t, w, "hard")
+    ce = F.cross_entropy(s, y.clamp_min(0), reduction="none")
+    for i in (0, 2):                                   # labelled: plain CE, whatever the target mode
+        assert torch.isclose(soft[i], ce[i]) and torch.isclose(hard[i], ce[i])
+    for i in (1, 3):                                   # unlabelled: routed teacher (column 1) is the target
+        p_t = t[i, 1].softmax(-1)
+        assert torch.isclose(soft[i], -(p_t * s[i].log_softmax(-1)).sum())
+        assert torch.isclose(hard[i], F.cross_entropy(s[i:i + 1], p_t.argmax().view(1)))

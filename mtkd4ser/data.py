@@ -23,7 +23,7 @@ from datasets import (
     Audio, Dataset, DatasetDict, Features, Value, concatenate_datasets, load_from_disk, load_dataset,
 )
 
-from .constants import SAMPLING_RATE
+from .constants import LANG_IDS, SAMPLING_RATE
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root (this file is in mtkd4ser/)
 DATA_DIR = os.environ.get("MTKD_DATA_DIR", os.path.join(_PROJECT_DIR, "data"))
@@ -248,3 +248,75 @@ def oof_train_split(train, k: int, fold: int):
     print(f"[oof] fold {fold}/{k}: training without speakers {held} "
           f"({len(keep)}/{len(groups)} train clips kept)")
     return train.select(keep)
+
+
+# ---------------------------------------------------------------------------
+# Unlabelled transfer set (B021)
+# ---------------------------------------------------------------------------
+
+MLS_FR_REPO, MLS_FR_FILE = "facebook/multilingual_librispeech", "french/9_hours-00000-of-00001.parquet"
+
+
+def mls_french_segments(n: int, seg_sec: float, seed: int = 0) -> tuple[list[np.ndarray], list[str]]:
+    """
+    n unlabelled French speech segments of seg_sec seconds: one random window from each of n randomly chosen
+    clips of the MLS French 9-hour subset (read audiobooks, about 2.2k clips, speakers disjoint from CaFE).
+    The choice depends only on `seed`, so every run, fold and seed gets the same segments (and the teacher
+    cache can be shared). MTKD_TRANSFER_PARQUET overrides the Hub download (offline tests).
+    """
+    import io
+
+    import pyarrow.parquet as pq
+    import soundfile as sf
+    path = os.environ.get("MTKD_TRANSFER_PARQUET")
+    if not path:
+        from huggingface_hub import hf_hub_download
+        path = hf_hub_download(MLS_FR_REPO, MLS_FR_FILE, repo_type="dataset")
+    t = pq.read_table(path, columns=["audio", "speaker_id"])
+    audio, spk_col = t.column("audio"), t.column("speaker_id")
+    rng = np.random.default_rng(seed)
+    seg = int(round(seg_sec * SAMPLING_RATE))
+    waves, spk = [], []
+    for i in rng.permutation(t.num_rows).tolist():
+        if len(waves) == n:
+            break
+        x, sr = sf.read(io.BytesIO(audio[i].as_py()["bytes"]), dtype="float32")
+        if sr != SAMPLING_RATE:
+            raise ValueError(f"MLS clip at {sr} Hz, expected {SAMPLING_RATE}")
+        if x.ndim > 1:
+            x = x.mean(axis=1)
+        if len(x) < seg:
+            continue
+        off = int(rng.integers(0, len(x) - seg + 1))
+        waves.append(np.ascontiguousarray(x[off:off + seg]))
+        spk.append(f"mls_fr_{spk_col[i].as_py()}")
+    if len(waves) < n:
+        raise ValueError(f"--TRANSFER_FR {n}: only {len(waves)} MLS clips are at least {seg_sec} s long")
+    return waves, spk
+
+
+def add_transfer_fr(train, n: int, seg_sec: float, max_duration: float):
+    """
+    The prepared train split plus n unlabelled French segments as extra rows: label −1, language_id FR,
+    idx continuing after the last train row (so teacher logits stay addressable by idx). The result gets a
+    fingerprint derived from the train split's and the transfer spec, so teacher caches are reused across runs.
+    """
+    import hashlib
+
+    import pyarrow as pa
+    if sorted(train["idx"]) != list(range(len(train))):
+        raise ValueError("--TRANSFER_FR needs a train split whose idx column is 0..N-1 (no OOF subsetting)")
+    waves, spk = mls_french_segments(n, min(seg_sec, max_duration))
+    N = len(train)
+    lengths = [len(w) for w in waves]
+    offsets = pa.array(np.concatenate([[0], np.cumsum(lengths)]).astype(np.int32))
+    cols = {
+        "input_values": pa.ListArray.from_arrays(offsets, pa.array(np.concatenate(waves), pa.float32())),
+        "length": lengths, "idx": list(range(N, N + n)), "label": [-1] * n,
+        "language_id": [LANG_IDS["fr"]] * n, "speaker_id": spk,
+    }
+    extra = Dataset(pa.table({c: cols[c] for c in train.column_names})).cast(train.features)
+    out = concatenate_datasets([train, extra])
+    spec = f"{train._fingerprint}|mls_fr|{MLS_FR_FILE}|{n}|{seg_sec}|{max_duration}"
+    out._fingerprint = hashlib.sha1(spec.encode()).hexdigest()[:16]
+    return out

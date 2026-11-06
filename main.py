@@ -32,7 +32,7 @@ import warnings
 import torch
 
 from mtkd4ser.config import parse_args, run_name
-from mtkd4ser.data import load_task_dataset, oof_train_split, prepare_features
+from mtkd4ser.data import add_transfer_fr, load_task_dataset, oof_train_split, prepare_features
 from mtkd4ser.distill import make_router
 from mtkd4ser.models import build_model, load_model_from_checkpoint, load_teacher
 from mtkd4ser.pipeline import Trainer
@@ -66,6 +66,11 @@ def main():
     splits = prepare_features(raw, max_duration=cfg.MAX_DURATION)
     if cfg.OOF_K and cfg.TRAINING:
         splits["train"] = oof_train_split(splits["train"], cfg.OOF_K, cfg.OOF_FOLD)
+    if cfg.TRANSFER_FR and cfg.TRAINING:      # B021: unlabelled French segments, labelled by the teachers
+        if not t_ckpts or "fr" not in t_ckpts or cfg.MIXUP or cfg.KD_GATE != "none" or cfg.OOF_K:
+            raise ValueError("--TRANSFER_FR needs an FR teacher and does not combine with --MIXUP, --KD_GATE or OOF_K")
+        splits["train"] = add_transfer_fr(splits["train"], cfg.TRANSFER_FR, cfg.TRANSFER_SEG_SEC, cfg.MAX_DURATION)
+        print(f"train + {cfg.TRANSFER_FR} unlabelled MLS French segments = {len(splits['train'])} clips")
 
     # ------------------------------------------------------------------ evaluation only
     if not cfg.TRAINING:

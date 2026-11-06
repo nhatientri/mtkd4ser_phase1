@@ -143,7 +143,8 @@ def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> t
     labels = torch.zeros(len(dataset), dtype=torch.long)
     labels[torch.as_tensor(np.asarray(dataset["idx"]))] = torch.as_tensor(np.asarray(dataset["label"]))
     probs = logits.softmax(-1)
-    acc = (probs.argmax(-1) == labels).float().mean().item()
+    lab = labels >= 0                          # unlabelled transfer clips (B021) have label −1
+    acc = (probs.argmax(-1) == labels)[lab].float().mean().item()
     print(f"[teacher] {os.path.basename(teacher_ckpt)}: acc={acc:.3f}, mean max-prob="
           f"{probs.max(-1).values.mean().item():.3f} on {len(dataset)} clips  ({secs:.0f}s, cached to {cache_path})")
     return logits, secs
@@ -248,13 +249,19 @@ def teacher_diagnostics(teacher_logits: torch.Tensor, keys: list[str], dataset, 
     labels = np.asarray(dataset["label"], dtype=np.int64)
     langs = np.asarray(dataset["language_id"])
     rows = np.arange(len(labels))
+    labelled = labels >= 0                     # unlabelled transfer clips (label −1, B021) are reported apart
     out: dict = {"temperature": float(temperature)}
     for k, key in enumerate(keys):
         z = teacher_logits[idx, k].float()
         p1, p_t = z.softmax(-1).numpy(), (z / temperature).softmax(-1).numpy()
         stats: dict = {}
-        for lid in sorted(set(langs.tolist())):
-            sel = langs == lid
+        for lid in sorted(set(langs[~labelled].tolist())):
+            sel = (langs == lid) & ~labelled
+            top1 = np.bincount(p1[sel].argmax(1), minlength=p1.shape[1]) / sel.sum()
+            stats[f"transfer_{LANG_ID_TO_KEY.get(lid, str(lid))}"] = {
+                "n": int(sel.sum()), "conf": float(p1[sel].max(1).mean()), "top1_share": top1.tolist()}
+        for lid in sorted(set(langs[labelled].tolist())):
+            sel = (langs == lid) & labelled
             t = labels[sel]
             off = 1.0 - p_t[sel][rows[: len(t)], t]
             stats[LANG_ID_TO_KEY.get(lid, str(lid))] = {

@@ -682,4 +682,27 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
 - **Tried before:** C002 (MFCC student); smoke test only for L1.
 - **Cost:** about 140 GPU-min (screen).
 
+### B021_transferFR – KD on unlabelled French speech (MLS) the teachers label (written 2026-11-07, before the run)
+- **Change:** `--TRANSFER_FR 1500 --TRANSFER_SEG_SEC 4` (CHANGE15): 1,500 four-second segments of MLS French (read audiobooks, CC-BY 4.0) appended to train as unlabelled FR clips. The routed FR teacher's T=1 distribution is their CE target, plus the usual KD term.
+  - Teachers: the last-epoch FR teachers of B019, so the fold-2 near-uniform teacher doesn't label the transfer set. Recipe B otherwise.
+  - Arms, seed 42 × 5 folds: soft target (TFR) and hard target (TFRH, the self-training control).
+  - Compared with MTKD-last (B019 + B016, same teachers, no transfer) and FT.
+- **Observed:**
+  - MTKD ≈ FT on 5 folds × 2 seeds, because the teachers' soft labels on their own train clips nearly repeat the labels (in-fold agree ≈ 0.9–1.0) and out-of-fold ones are confidently wrong (B013).
+  - FR has 336 labelled train clips (8% of batches); FT's FR UR swings by up to 9 pt across seeds.
+  - The FR teacher is the more accurate one on test (0.725 vs student FR 0.64).
+- **Mechanism:** on clips without labels, the teacher's prediction is information FT cannot use. 1,500 extra French segments (≈ 4.5× the labelled FR clips, from about 100 new speakers) carry the FR teacher's function to more speakers and recording conditions.
+- **Prediction:**
+  - TFR vs MTKD-last: UR_fr +2 to +5 pt, UR_en within ±1 (fewer EN passes per 15-min budget), UR_lang_mean +1 to +2.5.
+  - Secondary: on transfer segments the FR teacher's top-1 shares are not degenerate (no class > 70%); TFR ≥ TFRH (soft labels add over hard ones).
+- **Falsified if:** UR_fr gain ≤ +1 and UR_lang_mean gain ≤ 0 vs MTKD-last. If the teachers label > 70% of the segments as one class, that is a domain-mismatch failure, not a test of the idea.
+- **Detectable?:** marginal. The 1-seed × 5-fold CI is about ±3 on UR_lang_mean, wider on FR. This is a screen: seed 43 follows if the UR_lang_mean gain is ≥ +1.5.
+- **Evidence: analogous.**
+  - [Noisy Student (Xie et al. 2020)](https://arxiv.org/abs/1911.04252): a teacher labels a large unlabelled pool and a noised student trains on labelled + pseudo-labelled data; +2.0 top-1 on ImageNet. Image classification, equal-or-larger student. Similarity: medium.
+  - [Wav2Small 2024](https://arxiv.org/abs/2408.13920): small SER students trained only on a large SER teacher's outputs instead of human labels. A/D/V regression. Similarity: medium.
+  - [Beyer et al. 2022](https://arxiv.org/abs/2106.05237): distillation works when the student sees the teacher's function on more inputs than the labelled set (consistent views, long schedules).
+  - Domain gap: read audiobooks vs acted Quebec French emotion. No SER paper found on this exact transfer.
+- **Tried before:** no (B017 used mixed labelled clips, not new audio).
+- **Cost:** 10 jobs, about 150 GPU-min.
+
 ## Needs human

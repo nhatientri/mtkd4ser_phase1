@@ -137,3 +137,18 @@ def kd_objective(s_logits, labels, t_logits, weights, lam, temperature, keep=Non
     kd = distill_loss(s_logits, t_logits, weights, temperature)               # 0 for clips without a teacher
     loss = ((1.0 - lam * weights.sum(dim=1)) * ce_i).mean() + lam * kd
     return loss, ce_i.mean(), kd
+
+
+def label_or_teacher_ce(s_logits, labels, t_logits, weights, target: str = "soft"):
+    """
+    Per-clip CE (B,) for a batch that may hold unlabelled clips (label −1, --TRANSFER_FR, B021): CE against the
+    label where there is one; on unlabelled clips, cross-entropy against the routed teachers' T = 1 mixture
+    Σ_k w_k·softmax(t_k) ("soft") or its top-1 class ("hard", the self-training control). Pass it to kd_objective
+    as ce_i, so an unlabelled clip gets (1 − λ)·teacher-CE + λ·KD.
+    """
+    p_t = (weights.unsqueeze(-1) * t_logits.float().softmax(-1)).sum(1)            # (B,C)
+    if target == "hard":
+        p_t = F.one_hot(p_t.argmax(-1), p_t.shape[-1]).float()
+    ce_unl = -(p_t * F.log_softmax(s_logits.float(), dim=-1)).sum(-1)
+    ce_lab = F.cross_entropy(s_logits.float(), labels.clamp_min(0), reduction="none")
+    return torch.where(labels >= 0, ce_lab, ce_unl)
