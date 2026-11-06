@@ -542,5 +542,48 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 - **Cost:**
   - Lane 1: 8 jobs (gate F1–F5 s42 + F1–F3 s43), ≈ 95 GPU-min.
   - Lane 2: 8 jobs (FT / MTKD / KD-EN / gate on F4–F5 s43), ≈ 95 GPU-min.
+- **Outcome B015 (2026-11-06): prediction FAILED. Gating the wrong teacher answers does nothing; H_err not supported.**
+  - S2F2 gate vs MTKD: +1.19 / −0.42 by seed (mean +0.38; predicted ≥ +2.5 with both seeds). The strict falsifier ("≤ +1 with both seeds") is missed by seed 42's +1.19, but the mean is at the MTKD level. KD-EN on S2F2 was +2.70.
+  - Folds 4–5 vs MTKD: −0.38 / +0.07 (within ±1, as predicted).
+  - **All arms, 5 folds × 2 seeds (10 runs each):**
+
+    | Arm vs FT | Gain | 95% CI |
+    | :-- | --: | :-- |
+    | MTKD | −0.54 | [−3.02, +1.93] |
+    | KD-EN | −0.60 | [−2.55, +1.53] |
+    | gate | −0.61 | [−2.91, +1.64] |
+
+    Gate vs MTKD −0.07, CI [−1.58, +1.45]. Per fold, MTKD vs FT: S1 −0.62, S2 −3.81, S3 +0.52, S4 +0.93, S5 +0.28.
+  - Seed 43 confirms folds 4–5: dropping an accurate FR teacher costs −1.74 / −1.93 pt vs MTKD (both seeds same sign).
+  - **Learned:** on S2F2 the harm comes from the 89% of clips where the teacher is right but near-uniform (conf 0.50), not from its 11% errors. That favours H_uniform.
+  - Why is that teacher near-uniform? Its dev UR jumps to 0.95 at epoch 5 of 54, so dev selection on the 2-speaker CaFE dev kept a checkpoint taken just after the uniform phase. Train UR reached 1.0 later.
+  - Fold 3's teacher was also selected early (epoch 7, conf 0.72); folds 1/4/5 at epochs 20/14/22 (conf ≥ 0.97).
+
+### B016_lastFR – fully trained FR teacher (last epoch) instead of the dev-selected early one on folds 2–3 (written 2026-11-06, before the run)
+- **Change:** on S2F2 and S3F3 only, `--TEACHER_FR_CKPT @teachers/teachers_f{2,3}_FR_last.pth`: the final checkpoint of the same teacher run, already in the `mtkd4ser-teachers-f{k}` kernel output.
+  - No new training and no test data involved: choosing "last" instead of "best dev" uses no extra information.
+  - Recipe B otherwise.
+  - Jobs:
+    - S2F2 MTKD-last, seeds 42/43/44;
+    - S2F2 FT and MTKD (best teacher), seed 44, to get 3 seeds on S2F2;
+    - S3F3 MTKD-last, seeds 42/43/44.
+- **Observed:** B015 above.
+  - The S2F2 FR teacher is the epoch-5 checkpoint (conf 0.50, off-label 0.705). MTKD vs FT on S2F2 is −3.81 with 2 seeds.
+  - The gate didn't help, so the harm is the uniformity of the targets.
+- **Mechanism:**
+  - The epoch-5 FR targets at T = 5 are nearly uniform. With λ = 0.25 they act as heavy label smoothing on FR clips and pull the student's FR logits flat.
+  - The fully trained teacher has train conf near 1 and off-label ≈ 0.5 at T = 5, like folds 1/4/5, where MTKD ≈ FT.
+- **Prediction:**
+  - **S2F2:** MTKD-last vs MTKD ≥ +3 pt (3 seeds), i.e. at FT level (within ±1.5). FR ≥ +5.
+  - Secondary: `teacher_diag.train.fr.fr.conf` ≥ 0.95 and off-label ≤ 0.55 for the last teacher.
+  - **S3F3:** within ±2 of MTKD. Its early teacher wasn't harmful, and the last one has lower dev UR (0.64 vs 0.93 at its peak).
+- **Falsified if:** S2F2 MTKD-last gains ≤ +1 vs MTKD on the 3-seed mean. That would mean the teacher's state isn't the cause, so the cause is something specific to fold 2's student/data.
+- **Detectable?:** the S2F2 MTKD−FT gap was −4.2 / −3.5 (seeds 42 / 43), with seed differences of ~2 pt. A +3 recovery over 3 seeds is visible with fixed-fold rigor on S2F2; a null (≤ +1) is distinguishable from it.
+- **Evidence: mixed.**
+  - Cho & Hariharan 2019, *On the Efficacy of Knowledge Distillation* (https://arxiv.org/abs/1910.01348): early-stopped teachers make **better** teachers (ESKD) because fully trained ones are too confident for small students. ImageNet / CIFAR, ResNets. This argues against our prediction. Their "early" is a moderately trained teacher, though, not one that has just left the uniform phase.
+  - Menon et al. 2021, *A Statistical Perspective on Distillation* (https://arxiv.org/abs/2005.10419): a good teacher approximates the Bayes class probabilities. A teacher at conf 0.50 with 11% train error is far from that, as is a memorising one.
+  - Label: **contradicted in direction by the closest study (ESKD) in a different setting**, so this is a real test.
+- **Tried before:** no. The last-epoch checkpoints were never used as teachers.
+- **Cost:** 8 jobs, one lane, ≈ 95 GPU-min.
 
 ## Needs human
