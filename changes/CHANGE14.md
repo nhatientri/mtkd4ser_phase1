@@ -87,3 +87,12 @@ This is an offline analysis of the saved JSONs (D001):
 ## 8. `--KD_GATE label` (B015)
 
 `--KD_GATE label` (default `none`) gives a (clip, teacher) pair KD weight 0 when the teacher's top-1 class is not the clip's label, using the same per-clip objective as `--KD_TEACHERS` with a (B, K) mask instead of a (K,) one. A clip whose routed teacher is wrong is trained with plain CE; the rest are unchanged from MTKD. It combines with `--KD_TEACHERS` (the masks multiply). `none` leaves training bit-identical to before. Tests: `tests/test_distill.py` (the mask) and `tests/test_smoke.py` (a gated run).
+
+## 9. `--MIXUP 1` with online teachers (B017)
+
+`--MIXUP 1` (default 0) mixes every train clip with a random clip of the same language in its batch (`utils.mix_within_language`: λ ~ U(0, 1), union mask) and uses the mixed-label CE (`kd_objective(..., ce_i=...)`).
+- **With teachers:** the teachers are loaded once (under a forked RNG, so the student's initialisation is unchanged) and run **online** on the mixed batch (`Trainer._online_teacher_logits`). With language routing, each teacher sees only its own language's clips. This is the one case where teachers run during training. The cached logits are still computed for `teacher_diag`.
+- **Logging:** `history[*].train.t_conf` is the mean routed-teacher max-probability on the mixed clips.
+- **Not combinable:** rejected with out-of-fold teacher lists or `--KD_GATE`.
+- **Evaluation and the default path are unchanged.**
+- **Cost:** teacher time counts against `TIME_BUDGET_MIN`.

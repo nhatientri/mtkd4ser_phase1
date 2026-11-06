@@ -29,10 +29,12 @@ python summarize_results.py --SAVE_DIR checkpoints
 import os
 import warnings
 
+import torch
+
 from mtkd4ser.config import parse_args, run_name
 from mtkd4ser.data import load_task_dataset, oof_train_split, prepare_features
 from mtkd4ser.distill import make_router
-from mtkd4ser.models import build_model, load_model_from_checkpoint
+from mtkd4ser.models import build_model, load_model_from_checkpoint, load_teacher
 from mtkd4ser.pipeline import Trainer
 from mtkd4ser.runtime import pick_device, set_seed
 from mtkd4ser.teachers import stack_teacher_logits, teacher_checkpoints, teacher_diagnostics
@@ -88,7 +90,15 @@ def main():
 
     # ------------------------------------------------------------------ student / model
     model = build_model(cfg.BACKBONE, cfg.NUM_LAYERS or None, device)
-    Trainer(cfg, model, splits, device, teacher_logits, router, cache_sec, teacher_diag=diag).fit()
+    live = None
+    if cfg.MIXUP and t_ckpts:   # B017: teachers run online on the mixed audio
+        if any(len(p) > 1 for p in t_ckpts.values()) or cfg.KD_GATE != "none":
+            raise ValueError("--MIXUP 1 does not support out-of-fold teacher lists or --KD_GATE")
+        cuda = list(range(torch.cuda.device_count())) if torch.cuda.is_available() else []
+        with torch.random.fork_rng(devices=cuda):        # loading teachers must not shift the student's RNG
+            live = [load_teacher(p[0], device, cfg.TEACHER_BACKBONE) for p in t_ckpts.values()]
+    Trainer(cfg, model, splits, device, teacher_logits, router, cache_sec, teacher_diag=diag,
+            live_teachers=live).fit()
 
 
 if __name__ == "__main__":

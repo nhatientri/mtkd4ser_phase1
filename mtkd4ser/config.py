@@ -64,6 +64,9 @@ class Config:
     # none | label: "label" drops the KD term of a (clip, teacher) pair whose teacher top-1 is not the clip's
     # label; a clip left without a teacher gets plain CE, as with KD_TEACHERS (B015)
     KD_GATE: str = "none"
+    # 1 = within-language waveform mixup on train batches (λ ~ U(0,1)); with teachers, they run online on the
+    # same mixed audio instead of using cached logits ("function matching", B017)
+    MIXUP: int = 0
 
     # ---- checkpoints / IO
     SAVE_DIR: str = "./checkpoints"         # ark.py passes its own on Kaggle
@@ -85,7 +88,7 @@ CHOICES = {
     "ROUTING": ["language", "uniform", "cosine", "confidence"],
     "SELECT_METRIC": ["auto", "UR", "UR_lang_mean", "WR"],
     "TRAINING": [0, 1], "AMP": [0, 1], "SKIP_TEST": [0, 1], "BALANCE_LANG": [0, 1], "RESUME": [0, 1],
-    "SAVE_ALL_EPOCHS": [0, 1], "TEACHER_DEV_DIAG": [0, 1], "KD_GATE": ["none", "label"],
+    "SAVE_ALL_EPOCHS": [0, 1], "TEACHER_DEV_DIAG": [0, 1], "KD_GATE": ["none", "label"], "MIXUP": [0, 1],
 }
 
 

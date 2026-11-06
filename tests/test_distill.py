@@ -136,3 +136,16 @@ def test_kd_gate_per_clip_mask_drops_wrong_teacher_only():
     kl = distill_loss(s[:3], t[:3], w[:3], 5.0) * 3 / 4
     expected = ((0.75 * ce_i[:3]).sum() + ce_i[3]) / 4 + 0.25 * kl
     assert torch.allclose(loss, expected, atol=1e-6) and torch.allclose(kd, kl, atol=1e-6)
+
+
+def test_kd_objective_ce_override():
+    """ce_i (e.g. mixup's mixed-label CE) replaces CE(s, labels); with ce_i = CE it is unchanged."""
+    from mtkd4ser.distill import distill_loss, kd_objective
+    torch.manual_seed(3)
+    s, t, y = torch.randn(5, 4), torch.randn(5, 2, 4), torch.randint(0, 4, (5,))
+    w = torch.softmax(torch.randn(5, 2), -1)
+    ce_i = F.cross_entropy(s, y, reduction="none")
+    assert torch.allclose(kd_objective(s, y, t, w, 0.25, 5.0, ce_i=ce_i)[0], kd_objective(s, y, t, w, 0.25, 5.0)[0])
+    other = ce_i * 0 + 2.0
+    loss = kd_objective(s, y, t, w, 0.25, 5.0, ce_i=other)[0]
+    assert torch.allclose(loss, 0.75 * 2.0 + 0.25 * distill_loss(s, t, w, 5.0))

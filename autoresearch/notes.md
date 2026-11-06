@@ -586,4 +586,29 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 - **Tried before:** no. The last-epoch checkpoints were never used as teachers.
 - **Cost:** 8 jobs, one lane, ≈ 95 GPU-min.
 
+### B017_funmatch – mixup with teachers run online on the same mixed audio ("function matching") (written 2026-11-06, before the run)
+- **Change:** new flag `--MIXUP 1`.
+  - Each train clip is mixed with a random clip **of the same language** in its batch: x' = λ·x_i + (1 − λ)·x_j, λ ~ U(0, 1), mask = union. Mixed-label CE.
+  - With teachers, the teachers run **online** on the same mixed audio (language routing: each teacher only on its own language's clips) instead of using the cached clean-clip logits. λ_KD = 0.25 and T = 5 as in recipe B. Evaluation is unchanged.
+  - Arms (3 folds × seeds 42/43): **MIX-MTKD** (recipe B + MIXUP) and **MIX-FT** (FT recipe + MIXUP). They are compared with each other and with the existing FT / MTKD runs (D002 + D002s43).
+- **Observed:**
+  - EN KD adds ≈ 0 on EN on every fold (D002; 5-fold MTKD = FT, B015).
+  - The EN teachers nearly memorise their train clips: train agree 0.91–0.98, conf 0.95–0.99, off-label at T = 5 0.46–0.55. Their dev agreement is only 0.69–0.76.
+  - So on the cached train-clip targets, the KD term is close to label smoothing. There is no augmentation anywhere in the pipeline, so the student only ever sees those memorised clips.
+  - FR clips are ~8% of a batch, so they are mostly paired with themselves (unmixed). This is mainly an EN intervention.
+- **Mechanism:** on mixed inputs the teacher is no longer certain (they aren't memorised points). Its targets then carry its real similarity structure between classes, and the student matches the teacher's function at new support points rather than at memorised ones.
+- **Prediction:**
+  - MIX-MTKD − MIX-FT: **EN +1 to +3 pt** (3-fold mean, 2 seeds); UR_lang_mean +0.5 to +2.
+  - Secondary (mechanism): mean routed-teacher max-prob on mixed train clips (`history[*].train.t_conf`) ≤ 0.85, vs 0.95–0.99 on cached clean clips.
+  - MIX-FT vs FT: unknown direction, since mixup alone may help or hurt in a 15-min budget. Recorded, not predicted.
+  - Teacher passes cost training time (≈ 1.3–1.6× per step), so MIX-MTKD gets fewer epochs in the same 15 min. This counts against it; it is a real cost.
+- **Falsified if:** MIX-MTKD − MIX-FT ≤ 0 on EN (3-fold mean), or t_conf ≥ 0.95 (the targets didn't get softer, so the mechanism is absent).
+- **Detectable?:** the EN-only 3-fold CI was ±1.53 (D002), so a +2 EN gain is about at the edge; overall (±3.4) it is not. Seeds 42 + 43 planned; folds 4–5 only if EN ≥ +1.5.
+- **Evidence: analogous.** Beyer et al. 2022, *Knowledge distillation: A good teacher is patient and consistent* (https://arxiv.org/abs/2106.05237).
+  - Precomputed ("fixed") teacher targets lead to strong overfitting on small datasets. Teacher and student seeing the same augmented views plus aggressive mixup (λ ~ U[0, 1]), i.e. "function matching", works best on Flowers102 / Pets / Food101 / SUN397 / ImageNet.
+  - Setting: vision, BiT-R152x2 → ResNet-50. Similarity: medium.
+  - **Caveat:** their gains need very long schedules ("patient", 1k–10k+ epochs). We train ~10 epochs in 15 min, so the effect may be much smaller here.
+- **Tried before:** no. All KD so far used cached teacher logits on clean clips. OOF teachers (B013) attacked the same memorisation problem by holding out speakers and failed because the OOF teachers were weak.
+- **Cost:** 12 jobs over two kernels, ≈ 70 GPU-min each.
+
 ## Needs human

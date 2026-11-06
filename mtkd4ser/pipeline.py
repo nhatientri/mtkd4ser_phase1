@@ -7,6 +7,8 @@ pipeline.py – one training loop for FT, KD and MTKD.
 
 The teachers' logits are computed once and cached before training (teachers.py); the Trainer
 looks them up through the batch's `idx` column, so teachers never run during training or evaluation.
+Exception: --MIXUP 1 with teachers (B017) runs the teachers online on each mixed train batch, since
+a mixed clip has no cached logits. Evaluation never runs teachers.
 """
 
 import json
@@ -16,6 +18,7 @@ import time
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from torch.utils.data import DataLoader, WeightedRandomSampler
 from sklearn.metrics import confusion_matrix
 from tqdm import tqdm
@@ -23,11 +26,11 @@ from transformers import get_linear_schedule_with_warmup
 
 from .checkpoints import checkpoint_payload, ensure_dir, load_checkpoint
 from .config import Config, run_name
-from .constants import LABELS, LANG_ID_TO_KEY, NUM_CLASSES
+from .constants import LABELS, LANG_ID_TO_KEY, LANG_IDS, NUM_CLASSES
 from .distill import Router, kd_objective
 from .models import SERModel
 from .runtime import autocast, sync
-from .utils import as_torch_dataset, collate_fn, compute_metrics, print_confusion
+from .utils import as_torch_dataset, collate_fn, compute_metrics, mix_within_language, print_confusion
 
 # Re-exported so older imports keep working (`from mtkd4ser.pipeline import ...`)
 from .teachers import compute_oof_teacher_logits, compute_teacher_logits  # noqa: F401  (moved to teachers.py in CHANGE11)
@@ -41,7 +44,8 @@ from .utils import LOADER_COLUMNS  # noqa: F401  (moved to utils.py in CHANGE11)
 class Trainer:
     def __init__(self, cfg: Config, model: SERModel, splits: dict, device,
                  teacher_logits: torch.Tensor | None = None, router: Router | None = None,
-                 teacher_cache_sec: float = 0.0, teacher_diag: dict | None = None):
+                 teacher_cache_sec: float = 0.0, teacher_diag: dict | None = None,
+                 live_teachers: list | None = None):
         self.cfg = cfg
         self.model = model
         self.device = device
@@ -51,6 +55,9 @@ class Trainer:
         self.router = router
         self.teacher_cache_sec = teacher_cache_sec
         self.teacher_diag = teacher_diag    # teachers.teacher_diagnostics output, saved in the results JSON
+        self.live_teachers = live_teachers  # --MIXUP with teachers: frozen teachers, in router.teacher_langs order
+        if cfg.MIXUP and teacher_logits is not None and not live_teachers:
+            raise ValueError("--MIXUP 1 with teachers needs live_teachers (mixed clips have no cached logits)")
         # --KD_TEACHERS: distil only from these teachers; clips left without one get plain CE (B014)
         self.kd_keep = None
         if cfg.KD_TEACHERS and router is not None:
@@ -133,6 +140,8 @@ class Trainer:
         model.train()
         accum = max(cfg.ACCUM_STEPS, 1)
         tot = {"loss": 0.0, "loss_ce": 0.0, "loss_kd": 0.0}
+        if self.live_teachers:
+            tot["t_conf"] = 0.0      # mean routed-teacher max-prob on the mixed train clips (B017)
         y_true, y_pred, langs = [], [], []
         K = self.teacher_logits.shape[1] if self.teacher_logits is not None else 0
         w_sum = torch.zeros(K, device=self.device)
@@ -142,22 +151,34 @@ class Trainer:
         n_batches = len(self.train_loader)
         for step, batch in enumerate(tqdm(self.train_loader, desc=f"Ep {epoch} train")):
             x, m, y, lid = self._batch_to(batch)
+            ce_i, y_seen = None, y
+            if cfg.MIXUP:                                    # B017: same mixed audio for student and teachers
+                x, m, lam, partner = mix_within_language(x, m, lid)
             with autocast(self.device, cfg.AMP):
                 s_logits = model(x, m)
             s_logits = s_logits.float()
+            if cfg.MIXUP:
+                ce_i = lam * F.cross_entropy(s_logits, y, reduction="none") \
+                    + (1.0 - lam) * F.cross_entropy(s_logits, y[partner], reduction="none")
+                y_seen = torch.where(lam >= 0.5, y, y[partner])          # dominant label, for train metrics
             if self.teacher_logits is not None:
-                t_logits = self.teacher_logits[batch["idx"].to(self.device)]          # (B,K,C)
+                if self.live_teachers:
+                    t_logits = self._online_teacher_logits(x, m, lid)                  # (B,K,C)
+                else:
+                    t_logits = self.teacher_logits[batch["idx"].to(self.device)]      # (B,K,C)
                 w = self.router(s_logits.detach(), t_logits, lid)                     # (B,K)
+                if self.live_teachers:
+                    tot["t_conf"] += (t_logits.softmax(-1).max(-1).values * w).sum(1).mean().item()
                 keep = self.kd_keep                                                   # (K,) or None
                 if cfg.KD_GATE == "label":   # B015: no KD from a teacher whose top-1 is wrong on this clip
                     gate = (t_logits.argmax(dim=-1) == y.unsqueeze(1)).float()        # (B,K)
                     keep = gate if keep is None else gate * keep
                 loss, loss_ce, loss_kd = kd_objective(s_logits, y, t_logits, w, cfg.LAMBDA_KD,
-                                                      cfg.TEMPERATURE, keep)
+                                                      cfg.TEMPERATURE, keep, ce_i)
                 w_sum += (w if keep is None else w * keep).sum(0)
                 tot["loss_kd"] += loss_kd.item()
             else:
-                loss_ce = self.ce(s_logits, y)
+                loss_ce = self.ce(s_logits, y) if ce_i is None else ce_i.mean()
                 loss = loss_ce
 
             self.scaler.scale(loss / accum).backward()
@@ -173,7 +194,7 @@ class Trainer:
 
             tot["loss"] += loss.item()
             tot["loss_ce"] += loss_ce.item()
-            y_true += y.tolist()
+            y_true += y_seen.tolist()
             y_pred += s_logits.argmax(-1).tolist()
             langs += lid.tolist()
             n_seen += len(y)
@@ -191,6 +212,23 @@ class Trainer:
                 out[f"weight_{lang}"] = avg_w[i]
             print("  [routing=%s] avg teacher weights  %s" % (
                 self.router.name, "  ".join(f"{l.upper()}={w:.3f}" for l, w in zip(self.router.teacher_langs, avg_w))))
+        return out
+
+    @torch.no_grad()
+    def _online_teacher_logits(self, x, m, lid):
+        """(B,K,C) teacher logits on this (mixed) batch. With language routing each teacher only sees its own
+        language's clips; the other rows stay 0 and get router weight 0."""
+        cfg = self.cfg
+        out = torch.zeros(x.shape[0], len(self.live_teachers), NUM_CLASSES, device=self.device)
+        by_lang = cfg.PARADIGM == "MTKD" and cfg.ROUTING == "language"
+        for k, (teacher, key) in enumerate(zip(self.live_teachers, self.router.teacher_langs)):
+            rows = (lid == LANG_IDS[key]) if by_lang else torch.ones_like(lid, dtype=torch.bool)
+            if not rows.any():
+                continue
+            mk = m[rows]
+            L = int(mk.sum(1).max())                     # trim padding the subset doesn't need
+            with autocast(self.device, cfg.AMP):
+                out[rows, k] = teacher(x[rows][:, :L], mk[:, :L]).float()
         return out
 
     @torch.no_grad()

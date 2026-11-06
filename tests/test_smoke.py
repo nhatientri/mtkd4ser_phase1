@@ -153,6 +153,13 @@ def test_pipeline_end_to_end(env):
          "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SKIP_TEST", "1", "--KD_GATE", "label",
          "--RUN_NAME", "kd_gate_label")
     assert _results(env, "kd_gate_label")["config"]["KD_GATE"] == "label"
+    # mixup with online teachers (B017) and mixup FT
+    _run(env, "--PARADIGM", "MTKD", "--LINGUALITY", "Multilingual", "--ROUTING", "language", "--NUM_LAYERS", "1",
+         "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SKIP_TEST", "1", "--MIXUP", "1", "--RUN_NAME", "mix_mtkd")
+    h = _results(env, "mix_mtkd")["history"]
+    assert 0.25 <= h[-1]["train"]["t_conf"] <= 1.0 and h[-1]["train"]["loss_kd"] > 0
+    _run(env, "--PARADIGM", "FT", "--LINGUALITY", "Multilingual", "--SKIP_TEST", "1", "--MIXUP", "1",
+         "--RUN_NAME", "mix_ft")
     assert plain["dev_predictions"]["probs"] == r["dev_predictions"]["probs"]
 
     # evaluation only (architecture rebuilt from the checkpoint's model_config)

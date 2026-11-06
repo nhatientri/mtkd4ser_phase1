@@ -67,3 +67,19 @@ def test_metrics_with_probs_per_language():
     m = compute_metrics(y_true, probs.argmax(1), langs, probs)
     assert abs(m["ECE_en"] - 0.3) < 1e-9 and abs(m["conf_fr"] - 0.97) < 1e-9
     assert m["ECE_fr"] > m["ECE_en"] and {"NLL", "Brier", "ECE", "conf", "F1"} <= set(m)
+
+
+def test_mix_within_language_pairs_same_language_and_unions_masks():
+    import torch
+    from mtkd4ser.utils import mix_within_language
+    torch.manual_seed(0)
+    x = torch.randn(6, 10)
+    m = torch.ones(6, 10, dtype=torch.long)
+    m[0, 4:] = 0
+    x[0, 4:] = 0.0
+    lid = torch.tensor([0, 0, 0, 2, 2, 2])
+    xm, mm, lam, partner = mix_within_language(x, m, lid)
+    assert (lid[partner] == lid).all()                                  # never mixes EN with FR
+    assert torch.allclose(xm, lam[:, None] * x + (1 - lam[:, None]) * x[partner])
+    assert torch.equal(mm, torch.maximum(m, m[partner]))
+    assert ((lam >= 0) & (lam <= 1)).all()

@@ -20,6 +20,23 @@ def as_torch_dataset(ds):
     return ds.with_format("numpy", columns=[c for c in LOADER_COLUMNS if c in ds.column_names])
 
 
+def mix_within_language(x, mask, lang_ids):
+    """
+    Mixup for function matching (B017): clip i becomes λ_i·x_i + (1 − λ_i)·x_j, with j a random clip of the
+    same language in the batch (possibly i itself) and λ_i ~ U(0, 1). The mask is the union of the two masks.
+    Returns (x_mix, mask_mix, lam (B,), partner (B,)). Same-language pairs keep language routing valid.
+    """
+    partner = torch.arange(len(lang_ids))
+    lid = lang_ids.cpu()
+    for l in lid.unique():
+        rows = (lid == l).nonzero(as_tuple=True)[0]
+        partner[rows] = rows[torch.randperm(len(rows))]
+    lam = torch.rand(len(lang_ids)).to(x.device)
+    partner = partner.to(x.device)
+    x_mix = lam[:, None] * x + (1.0 - lam[:, None]) * x[partner]
+    return x_mix, torch.maximum(mask, mask[partner]), lam, partner
+
+
 def collate_fn(batch):
     """
     Pad raw waveforms to the longest clip in *this batch* and build an attention mask
