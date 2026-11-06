@@ -295,7 +295,18 @@ The memory of the search across sessions. Before each run, write the hypothesis.
     - EN Δ is +0.2 / 0.0 / +0.1 (sd 0.1): MTKD = FT on EN, on every fold.
     - FR Δ is −2.1 / −8.3 / +5.2 (sd 6.8). All the fold-to-fold variation is FR: 84 clips, 2 speakers per fold.
   - Absolute levels, FT 3-fold mean: 0.689 (S1F1 0.678, close to B001 s42 0.676).
-  - **New baselines for phase B decisions:** `runs/D002_FT3f`, `runs/D002_MTKD3f`. They ran in parallel (D003), which is about 10% fewer epochs than sequential, so compare candidates run the same way.
+  - **Seed-43 replicate (`runs/D002s43`, 6 jobs in one kernel, 2 at a time, commit ad57b77):**
+    - Per fold (seed 42 → 43, UR_lang_mean):
+
+      | | S1F1 | S2F2 | S3F3 |
+      | :-- | :-- | :-- | :-- |
+      | FT | 0.678 → 0.675 | 0.694 → 0.667 | 0.695 → **0.766** |
+      | MTKD | 0.668 → 0.672 | 0.652 → 0.632 | 0.722 → 0.750 |
+
+    - 2 seeds × 3 folds rigor: MTKD **−1.30 pt, CI [−4.66, +2.23]**, P = 0.22.
+    - **MTKD hurts on S2F2 with both seeds:** −4.2 / −3.5 pt, from FR −8.3 / −6.2. S2F2's FR teacher is the underconfident one in D001: train conf 0.50, off-label 0.705 (uniform = 0.75), 36/336 errors. **A reproducible harm tied to one specific teacher.** This is n = 1 teacher, so it is an observation for a new hypothesis, not a finding.
+    - **Seed noise depends on the fold:** FT S3F3 moves 7.1 pt between seeds (FR 0.771 vs 0.865). The "seed ≈ 1 pt" estimate came from fold 1 only. On the 84-clip FR dev, seeds alone can move UR_lang_mean by several points.
+  - **New baselines for phase B decisions:** `runs/D002_FT3f`, `runs/D002_MTKD3f`, plus seed 43 in `runs/D002s43`. They ran in parallel (D003), which is about 10% fewer epochs than sequential, so compare candidates run the same way.
 
 ### D003_2gpu – run two jobs at once if the Kaggle kernel has two T4s (written 2026-11-06)
 - **Change:** the generated kernel lists its GPUs (`nvidia-smi -L`, printed to the log). With ≥ 2, it runs the jobs two at a time, one per GPU (`CUDA_VISIBLE_DEVICES`). Otherwise it runs them one after another, as now.
