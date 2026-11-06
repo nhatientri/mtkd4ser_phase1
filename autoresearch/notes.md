@@ -209,6 +209,37 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - Teachers-v1 max-prob was measured pooled over both languages (≈0.95, with ≈90% label agreement; "Why KD ≈ FT" above), and per language only for the OOF teachers (B013).
   - Never per language for teachers-v1, never on dev, and never student–teacher agreement. Next ideas (a) and (b) above are interventions; this experiment decides between them.
 - **If P1 holds, the next step:** idea (a), KD from the EN teacher only. H_memo predicts FR returns to FT level while the EN gain stays. Idea (b), softening or early-stopping the FR teacher, comes second.
+- **Outcome (2026-11-06, commit 614edc2; teacher stats from D002_MTKD3f, students from B001/B002/C001/C002 and D002; `kd_diag.py`):**
+  - **P1 FAILED, so H_memo is rejected.**
+    - On fold 1 (the teachers all B/C runs used), the FR teacher agrees with 96.4% of its train labels (12 errors; predicted ≥ 97% / ≤ 10), but its off-label mass at T=5 is **0.503 vs EN 0.523**, only 4% lower. The prediction was ≥ 30% lower.
+    - In eval mode the EN teacher is just as fitted: 94.1% agreement, not the 89% seen in train mode.
+    - At T=5 with 4 classes, both teachers put about half their KD target off the label. FR soft labels are not closer to the hard labels than EN's.
+  - **The per-fold FR teachers differ a lot.**
+    - Fold 2's FR teacher is *under*confident: mean conf 0.50 on its own train clips, off-label 0.705 (uniform would be 0.75), 36/336 errors, which trips the "> 5% errors" falsifier.
+    - Fold 3's FR teacher is soft: conf 0.72, off-label 0.664.
+    - The FR Δ was −8.3 on fold 2 and +5.2 on fold 3, so softness doesn't line up with harm. With 3 folds, nothing follows from this.
+  - **P2 held: calibration does not single out FR.**
+    - On fold-1 dev both teachers are overconfident (EN conf − acc +0.16, FR +0.13).
+    - On folds 2–3 the FR teachers are underconfident (−0.42, −0.21).
+    - "The FR teacher is overconfident" is false on 2 of 3 folds.
+  - **P3 held (secondary).**
+    - MTKD students agree *more* with the EN teacher on EN dev: MFCC +4.6 pt (P = 0.92), DistilHuBERT +1.6 (P = 0.79).
+    - They agree *less* with the FR teacher on FR dev: MFCC −4.0, DistilHuBERT −1.6.
+    - KD transfers EN-teacher behaviour to new speakers but not FR-teacher behaviour, although the FR soft labels carry as much off-label mass.
+    - On the 3-fold D002 pair (1 seed each): EN +0.3, FR +1.2, both null.
+  - **Macro-F1:**
+    - It tracks UR on the D002 folds (|ΔF1 − ΔUR| ≤ 0.5 pt) and B001→B002 (0.09).
+    - On C001→C002 it is off by 1.19 pt (prediction ≤ 1): F1 +0.35 vs UR −0.84, with EN F1 +3.9. The EN teacher reduces the MFCC student's false alarms.
+    - No verdict differs.
+  - **Learned:**
+    - The FR harm is real in direction but **not** explained by memorised or overconfident FR soft labels.
+    - What is consistent is that the student doesn't follow the FR teacher on new FR speakers. Possible reasons:
+      - FR is 8% of the train clips, so its KD signal is small;
+      - the student's FR behaviour is shaped by EN;
+      - the FR teachers, trained on 8 speakers, encode speaker-specific cues that don't transfer.
+
+    These are untested.
+  - **Next:** idea (b) loses its motivation. Idea (a), EN-only KD, is still the cleanest test of "is the FR KD term harmful?". But the FR effect (−1.7 pt UR_fr ≈ −0.85 pt UR_lang_mean) is far below what D002's honest CI (±3.9) can detect, so a run would almost surely be inconclusive. The lever with effects of several points is still a stronger EN teacher.
 
 ### D002_folds – decide on 1 seed × 3 folds instead of 3 seeds × fold 1 (written 2026-11-06, before any code)
 - **Change:** the phase-B decision protocol only; no model change.
@@ -255,6 +286,16 @@ The memory of the search across sessions. Before each run, write the hypothesis.
     - They carry D001 (teacher stats on 3 folds instead of 1, and the student–teacher agreement P3 on folds 2–3).
     - They test D003.
   - Proposed loop rule (program.md): screen = 3 folds × 1 seed; confirm = add folds 4–5 and require a 5-fold rigor KEEP.
+- **Outcome (2026-11-06, D002_FT3f vs D002_MTKD3f, seed 42, commit 614edc2, 86 GPU-min):**
+  - **The revised prediction HELD.**
+    - Per-fold dev gains: S1F1 −1.0, S2F2 −4.2, S3F3 +2.7, so **sd 3.4** (predicted 1.5–4).
+    - All-level rigor: −0.82 pt, CI [−4.64, +3.06], so **half-width 3.85** (predicted 2.5–4.5), and it contains 0. P(gain>0) = 0.32, DISCARD.
+    - With `--fixed-folds` the half-width is 2.15, vs 2.62 for 3 seeds × fold 1 with seeds resampled. Even about the chosen speakers, folds give a tighter CI at equal cost.
+  - **The structure is clear:**
+    - EN Δ is +0.2 / 0.0 / +0.1 (sd 0.1): MTKD = FT on EN, on every fold.
+    - FR Δ is −2.1 / −8.3 / +5.2 (sd 6.8). All the fold-to-fold variation is FR: 84 clips, 2 speakers per fold.
+  - Absolute levels, FT 3-fold mean: 0.689 (S1F1 0.678, close to B001 s42 0.676).
+  - **New baselines for phase B decisions:** `runs/D002_FT3f`, `runs/D002_MTKD3f`. They ran in parallel (D003), which is about 10% fewer epochs than sequential, so compare candidates run the same way.
 
 ### D003_2gpu – run two jobs at once if the Kaggle kernel has two T4s (written 2026-11-06)
 - **Change:** the generated kernel lists its GPUs (`nvidia-smi -L`, printed to the log). With ≥ 2, it runs the jobs two at a time, one per GPU (`CUDA_VISIBLE_DEVICES`). Otherwise it runs them one after another, as now.
@@ -292,6 +333,15 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - Saravanan, Berman & Sober 2020, *Application of the hierarchical bootstrap to multi-level data in neuroscience*, NBDT (https://arxiv.org/abs/2007.07797). Resampling sequentially over the levels of a hierarchy keeps the Type-I error within bounds and retains more power than summarising methods.
   - Setting: neuroscience multi-level data. Similarity: medium (the same statistical structure).
 - **Tried before:** no.
+- **Outcome (2026-11-06, D002 kernels):**
+  - **(1) HELD:** both kernels list 2 × Tesla T4 and ran 2 jobs at a time.
+  - **(2) HELD:** FT 3-job kernel 37.6 min wall vs 52.0 for B001's 3 sequential jobs (−28%). The MTKD kernel took 48.7 min while building 3 per-fold teacher caches plus the dev pass.
+  - **(3) BORDERLINE:**
+    - Parallel jobs ran 90 s/epoch vs 82 s for the job running alone in the same kernel: **+9.8%**, right at the 10% falsification line. Parallel jobs got 10 epochs instead of 11.
+    - Keep D003 on, but only compare runs made the same way (both parallel or both sequential). rigor now warns when training speed differs by > 10%.
+    - Whichever job has the GPU to itself for part of the time (FT: F2 at 82 s/epoch; MTKD: F1) gets ~10% more training. It depends on which job finishes first, so it can differ between kernels and adds a little noise to 3-fold comparisons.
+  - Quota per wall-minute is unverified on Kaggle's side (check the account page). `quota.tsv` logs wall time.
+
 - **Outcome (2026-11-06, offline on the saved JSONs, 2000 resamples, seed 0):**
   - **Exact reproduction held:** with `--no-seed-resample` the new rigor prints the old numbers to the digit for all 7 past comparisons.
   - **Verdicts held:**
