@@ -689,6 +689,16 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
 - **Evidence: analogous.** Wav2Small ([Wav2Small 2024](https://arxiv.org/abs/2408.13920)) distils a wav2vec2/WavLM-style emotion teacher into 72K–3M-parameter students from teacher outputs alone, motivated by "training small models using human annotations has been unsuccessful". That is a different task (A/D/V regression), similarity medium. I found no paper testing KD gain against the student–teacher gap in SER.
 - **Tried before:** C002 (MFCC student); smoke test only for L1.
 - **Cost:** about 140 GPU-min (screen).
+- **Outcome B020 (2026-11-07, seed 42 × 5 folds): FAILED. A weaker student doesn't make KD pay; no seed 43.**
+  - L1 MTKD vs L1 FT: **−0.32 pt**, CI [−2.45, +1.73], P = 0.38; predicted ≥ +2.
+    - Per fold: S1 −1.1, S2 −2.9, S3 −0.9, S4 +0.9, S5 +2.4.
+    - EN Δ by fold: −0.2 / +1.5 / −2.7 / +1.8 / +1.6 (mean +0.4; predicted ≥ +3).
+  - **Secondary held (the gap is real):** L1 FT vs L2 FT −4.90, CI [−8.41, −1.52]; L1 MTKD vs L2 MTKD −4.85. L1 is 16.6M parameters, ~12% faster per sample.
+  - Falsifier met: gain ≤ +1 while L1 FT is ≥ 3 pt below L2 FT.
+  - **Learned:**
+    - Within the pretrained-transformer family, losing a layer costs ~5 pt, and in-fold soft labels recover none of it.
+    - C002's EN +2.8 for the MFCC student (trained from scratch, ~15 pt behind) is a different regime: no pretrained representation, so class similarities from the teacher may matter there. One student type and P = 0.97 doesn't make that a trend.
+    - Again consistent with the targets, not the student, being the limit. B021 tests new targets on new audio.
 
 ### B021_transferFR – KD on unlabelled French speech (MLS) the teachers label (written 2026-11-07, before the run)
 - **Change:** `--TRANSFER_FR 1500 --TRANSFER_SEG_SEC 4` (CHANGE15): 1,500 four-second segments of MLS French (read audiobooks, CC-BY 4.0) appended to train as unlabelled FR clips. The routed FR teacher's T=1 distribution is their CE target, plus the usual KD term.
