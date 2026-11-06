@@ -373,4 +373,48 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 - **Evidence:** our own curves only; no paper searched, since this is a compute setting, not a modelling claim.
 - **Status: deferred.** Phases A and C are closed and no FR-teacher or MFCC run is planned. Apply it, with its 3-seed check, the next time either reopens: a stronger EN teacher would reopen phase A, and MFCC idea (c) would reopen C.
 
+### A009_wavlmLargeEN – a stronger EN teacher: WavLM Large (written 2026-11-06, before any run; reopens phase A)
+- **Change:** EN teacher backbone `facebook/wav2vec2-base` (95M) → `microsoft/wavlm-large` (317M). To fit a T4 and get a comparable number of epochs, two settings change with it: BATCH 8 → 2 with ACCUM 4 (same effective batch) and TIME_BUDGET 30 → 90 min. Everything else follows recipe_A EN (LR 3e-5, warmup 0.1, MAX_DURATION 20).
+- **Observed:**
+  - The EN teacher is the ceiling. Test UR is 0.691 (5-fold) vs the FT student's EN 0.615, and the student gains nothing on EN dev over 3 folds (D002: EN Δ +0.1).
+  - P3 (D001): students *do* follow the EN teacher (agreement +1.6 / +4.6 pt), so a better EN teacher has a channel to the student.
+  - Phase A tried 6 base-size EN tweaks and kept none.
+  - D002 (re-cut by language): on EN alone, 3 folds give a CI half-width of **±1.5 pt**. EN effects are measurable; it is FR that is noisy (±7.3).
+- **Mechanism:** a larger model pretrained on 94k h of more varied audio (podcasts, YouTube, parliament speech, not just audiobooks) should encode the paralinguistic cues of IEMOCAP's conversational speech better, giving more accurate EN soft labels on new speakers.
+- **Prediction:**
+  - **Stage 1 (teacher, fold 1, EN dev, 481 clips, 1 speaker):** dev UR **+3 to +7 pt** over the base recipe's 3-seed mean (A001 0.780, seed sd 1.5).
+    - Secondary: the curve peaks within the budget (best epoch < last), and train UR stays below 0.98. Large models overfit no less, so this checks the budget is not the limit.
+  - **Stage 2 (only if stage 1 confirms ≥ +4 pt):** lock WavLM-Large EN teachers on folds 1–3 and rerun the MTKD 3-fold screen.
+    - Student **UR_en +1 to +2 pt** vs D002_MTKD3f, from the teacher-gap-recovered fraction (≈0–22%) times a larger gap.
+    - Secondary: agreement with the EN teacher rises further.
+- **Falsified if:**
+  - Stage 1: the 3-seed rigor CI includes 0, or the gain is < +2 pt.
+  - Inconclusive rather than falsified: best epoch = last epoch with dev still rising (budget-bound), or OOM. Rerun once at batch 1 × accum 8.
+  - Stage 2: UR_en Δ ≤ 0 with the CI excluding +2.
+- **Detectable?:**
+  - Stage 1: yes, for ≥ +3 pt. Screen 1 seed against the 3-seed mean (threshold +3 pt, 2 sd), then confirm with 2 more seeds and rigor, whose seed-resampled CI is about ±3.
+  - Stage 2: borderline. The predicted +1–2 pt vs ±1.5 means a null there is weak evidence.
+- **Evidence: analogous, with one contradicting result of our own.**
+  - Chen et al. 2022, *WavLM*, IEEE JSTSP (https://arxiv.org/abs/2110.13900), Table I, SUPERB ER (IEMOCAP 4 classes, 5-fold, **frozen** upstream + weighted layer sum):
+
+    | Model | ER |
+    | :-- | --: |
+    | wav2vec2 Base | 63.43 |
+    | HuBERT Base | 64.92 |
+    | WavLM Base+ | 68.65 |
+    | wav2vec2 Large | 65.64 |
+    | HuBERT Large | 67.62 |
+    | **WavLM Large** | **70.62** |
+
+    Pretraining: Libri-Light 60k + GigaSpeech 10k + VoxPopuli 24k h. **No IEMOCAP**, so there is no leakage.
+    - Setting: frozen model, accuracy (not UR), the same corpus and protocol family. Similarity: medium-high.
+  - Wang et al. 2021, *A Fine-tuned Wav2vec 2.0/HuBERT Benchmark for SER, SV and SLU* (https://arxiv.org/abs/2111.02735): full fine-tuning reaches 73.0% WA speaker-independent on IEMOCAP. The abstract doesn't say whether this is a large or base model, so it only supports that fine-tuning beats frozen. Similarity: medium.
+  - **Contradiction:** A003 (our own, fine-tuned, 30 min) found WavLM-base-plus **−4.6 pt** on EN vs wav2vec2-base, although SUPERB ranks it +5.2 above. It peaked at epoch 5 and then fell. So the SUPERB ranking does not carry over directly to our fine-tuning under a time budget. Stage 1 is exactly the test of whether scale overcomes that.
+- **Tried before:** partly. A003 tried WavLM *base+* (EN discard). XLS-R-300m was listed but never run ("too slow for 30 min"). No large EN model was run.
+- **Cost:**
+  - Stage 1 screen: ≈ 100 GPU-min.
+  - Confirm with 2 seeds in parallel: ≈ 100.
+  - Stage 2: 3 locked teachers (2 GPUs, ≈ 200) + MTKD screen (≈ 55).
+  - Total ≈ 7–8 GPU-h of the ~30 h/week; about 3.3 h used this week.
+
 ## Needs human
