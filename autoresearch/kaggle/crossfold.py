@@ -49,8 +49,22 @@ def _teacher_name(k):
     return "teachers_v1" if k == 1 else f"teachers_f{k}"
 
 
-def screen_jobs(recipe: str, folds: list[int], extra: list[str]) -> tuple[list[str], list[str]]:
-    """main.py tokens for every (recipe job, fold) and the teacher kernels to attach besides teachers-v1."""
+def en_teacher_jobs(folds: list[int], flags: dict) -> list[str]:
+    """Locked EN-only teachers, one job per fold (tag F<k>), from recipe_A's EN job with `flags` replaced."""
+    base = ark._read_recipe("autoresearch/recipe_A.args", ["EN"], [])[1:]       # drop the @@EN tag
+    toks = []
+    for k in folds:
+        toks += [f"@@F{k}", *setv(base, SESSION=k, **flags)]
+    return toks
+
+
+def screen_jobs(recipe: str, folds: list[int], extra: list[str],
+                en_teacher: tuple[str, str] | None = None) -> tuple[list[str], list[str]]:
+    """
+    main.py tokens for every (recipe job, fold) and the teacher kernels to attach besides teachers-v1.
+    en_teacher = (run name, kernel slug) of an `en-teachers` lock kernel: its <run>_F<k>.pth replaces the
+    EN teacher of fold k (the FR teachers stay the locked per-fold ones).
+    """
     jobs, cur = [], None
     for t in ark._read_recipe(recipe, None, []):
         if t.startswith("@@"):
@@ -80,13 +94,16 @@ def screen_jobs(recipe: str, folds: list[int], extra: list[str]) -> tuple[list[s
                                   TEACHER_FR_CKPT=f"@teachers/{_teacher_name(k)}_FR.pth")
                 if k != 1:
                     attach.add(f"mtkd4ser-teachers-f{k}")
+                if en_teacher:
+                    fold_flags["TEACHER_EN_CKPT"] = f"@teachers/{en_teacher[0]}_F{k}.pth"
+                    attach.add(en_teacher[1])
             fold_flags.update({f.lstrip("-"): v for f, v in flags.items()})
             toks += [f"@@{tag}F{k}", *setv(args, **fold_flags)]
     return toks, sorted(attach)
 
 
-def screen(run: str, recipe: str, folds: list[int], lane: int, extra: list[str]):
-    toks, attach = screen_jobs(recipe, folds, extra)
+def screen(run: str, recipe: str, folds: list[int], lane: int, extra: list[str], en_teacher=None):
+    toks, attach = screen_jobs(recipe, folds, extra, en_teacher)
     ark.main(["build", run, "--phase", "B", "--lane", str(lane), *(["--attach", *attach] if attach else []),
               "--", *toks])
 
@@ -143,8 +160,22 @@ if __name__ == "__main__":
         ap.add_argument("--folds", type=int, nargs="+", default=[1, 2, 3])
         ap.add_argument("--lane", type=int, default=1)
         ap.add_argument("--extra", default="", help="main.py flags set in every job, e.g. '--TEACHER_DEV_DIAG 1'")
+        ap.add_argument("--en-teacher", help="RUN@KERNEL of an en-teachers lock kernel, e.g. teachers_wlL@mtkd4ser-teachers-wlL")
         s = ap.parse_args(sys.argv[2:])
-        screen(s.run, s.recipe, s.folds, s.lane, s.extra.split())
+        screen(s.run, s.recipe, s.folds, s.lane, s.extra.split(), tuple(s.en_teacher.split("@")) if s.en_teacher else None)
+        sys.exit()
+    if sys.argv[1:2] == ["en-teachers"]:
+        # python autoresearch/kaggle/crossfold.py en-teachers teachers_wlL --slug mtkd4ser-teachers-wlL --folds 1 2 3 \
+        #     --set BACKBONE=microsoft/wavlm-large BATCH_SIZE=2 ACCUM_STEPS=4 TIME_BUDGET_MIN=90
+        import argparse
+        ap = argparse.ArgumentParser(prog="crossfold.py en-teachers")
+        ap.add_argument("run")
+        ap.add_argument("--slug", required=True)
+        ap.add_argument("--folds", type=int, nargs="+", default=[1, 2, 3])
+        ap.add_argument("--set", nargs="*", default=[], help="FLAG=value replacements of recipe_A's EN job")
+        s = ap.parse_args(sys.argv[2:])
+        ark.main(["build", s.run, "--lock", "--slug", s.slug, "--",
+                  *en_teacher_jobs(s.folds, dict(kv.split("=", 1) for kv in s.set))])
         sys.exit()
     args = sys.argv[1:]
     only = args[args.index("--only") + 1:] if "--only" in args else None

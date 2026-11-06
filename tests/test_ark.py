@@ -118,6 +118,14 @@ def test_crossfold_screen_jobs(tmp_path):
     ft = tmp_path / "recipe_B_ftbase.args"
     ft.write_text("@@FT --PARADIGM FT --SESSION 1 --CAFE_FOLD 1\n")
     assert crossfold.screen_jobs(str(ft), [2], [])[1] == []                 # FT attaches no teachers
+    toks, attach = crossfold.screen_jobs(str(rec), [1, 2], [], en_teacher=("teachers_wlL", "mtkd4ser-teachers-wlL"))
+    f1, f2 = (a for _, a in ark._split_jobs("run", toks, 15.0))
+    assert f1[f1.index("--TEACHER_EN_CKPT") + 1] == "@teachers/teachers_wlL_F1.pth"
+    assert f2[f2.index("--TEACHER_FR_CKPT") + 1] == "@teachers/teachers_f2_FR.pth"     # FR teachers unchanged
+    assert attach == ["mtkd4ser-teachers-f2", "mtkd4ser-teachers-wlL"]
+    jobs = ark._split_jobs("t", crossfold.en_teacher_jobs([2], {"BACKBONE": "microsoft/wavlm-large"}), 30.0)
+    assert jobs[0][0] == "t_F2" and jobs[0][1][jobs[0][1].index("--SESSION") + 1] == "2"
+    assert jobs[0][1][jobs[0][1].index("--BACKBONE") + 1] == "microsoft/wavlm-large" and "--LANGUAGE" in jobs[0][1]
     oof = tmp_path / "recipe_B_oof.args"
     oof.write_text("@@MTKD --PARADIGM MTKD --TEACHER_EN_CKPT @teachers/a.pth,@teachers/b.pth\n")
     with pytest.raises(ValueError, match="not a teachers-v1"):
