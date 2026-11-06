@@ -452,6 +452,18 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 - **Tried before:** A005 *raised* the base EN LR (6e-5, discard). No lower LR was tried, and none on a large model.
 - **Cost:** 3 × ~100 GPU-min. s42 + s43 run in parallel on lane 2; s44 goes on lane 1 after D002s43.
 
+- **Outcome (2026-11-06, commit 550ca56, 200 GPU-min): FAILED → DISCARD.**
+  - Seeds 42/43/44: 0.712 / 0.689 / 0.692 = **0.698**.
+    - vs A001: **−8.20 pt, CI [−12.49, −4.01]**.
+    - vs A009: **−5.51 pt, CI [−9.04, −1.83]**. Lower LR is significantly *worse*.
+  - **The secondary signal held:** best epochs moved to 9 / 9 / 11 (of 10–11), and dev no longer declines. But train UR ends at only **0.73–0.75**: at 1e-5 the model is **undertrained in 90 min**, i.e. budget-bound.
+  - **Learned:**
+    - 3e-5 peaks at about 0.75 and then degrades; 1e-5 is still climbing at 0.70. The best LR in between would likely land around 0.76, below wav2vec2-base's 0.78. **The WavLM-Large-teacher line is closed for T4-sized budgets** (A009, A010).
+    - The SUPERB (frozen) ranking does not survive our fine-tuning setup for either WavLM size.
+    - What might still work is LP-FT (train the head first) or layer-wise LR decay. Either needs code, and with a 90-min budget per run it is no longer cheap.
+  - D003 note: the parallel s42/s43 ran at 540 s/epoch vs 491 for s44 alone (+10%). In A009 the parallel jobs showed no slowdown, so contention varies between Kaggle machines.
+  - Infra note: a DNS blip made the lane watcher read `status` → "…Error…" as finished, so it tried to fetch and submit B014 while offline. Nothing was lost, and B014 was submitted by hand. Watchers must match `KernelWorkerStatus.(COMPLETE|ERROR|CANCEL)`, not the bare word "error".
+
 ### B014_kdEN – KD from the EN teacher only; FR clips get plain CE (written 2026-11-06, before the code)
 - **Change:** new flag `--KD_TEACHERS en`. Teachers not listed get router weight 0. A clip left with no teacher gets the FT loss, CE with weight 1 (per sample: (1 − λ·Σw)·CE + λ·KD). EN clips are unchanged from MTKD, and FR clips are trained exactly as in FT. Protocol D002: 3 folds × seeds 42/43, compared with D002_MTKD3f + D002s43 (MTKD) and D002_FT3f + D002s43 (FT).
 - **Observed:**
@@ -474,5 +486,10 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - Dropping a teacher is the hard version of their soft weighting. If this holds, CA-MKD-style weighting is the next step.
 - **Tried before:** listed as idea (a) after C002 and in D001 but never run. The confidence router (B006) weighted teachers by their own confidence, not by agreement with the label, and was near-uniform.
 - **Cost:** 6 jobs in one kernel, ≈ 70 GPU-min.
+- **Extension B014b (written before it runs): folds 4–5, seed 42, FT + MTKD + KD-EN (6 jobs).**
+  - This gives 5 folds for all three arms and 5 FR teachers for the teacher-quality question. MTKD jobs record `teacher_diag`.
+  - **Prediction (H_weakFR):** across the 5 folds, the FR teacher's own-train confidence (`teacher_diag.train.fr.fr.conf`) is positively related to MTKD's FR Δ vs FT. Folds with an underconfident FR teacher (conf < 0.8) show FR Δ < 0, and KD-EN removes it. Folds with a confident FR teacher show no consistent FR Δ.
+  - **Falsified if:** a confident FR teacher (conf ≥ 0.9) also shows FR Δ ≤ −5 pt, or KD-EN doesn't recover the folds that were hurt.
+  - With 5 points this is descriptive (rank order), not a test.
 
 ## Needs human
