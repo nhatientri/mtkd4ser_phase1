@@ -670,6 +670,14 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
 - **Evidence:** our own B016. ESKD ([Cho & Hariharan 2019](https://arxiv.org/abs/1910.01348)) points the other way (early-stopped teachers can teach better), so the label is **contradicted / own-data only**.
 - **Tried before:** B016 (folds 2–3).
 - **Cost:** about 85 GPU-min.
+- **Outcome B019 (2026-11-07): prediction held. Adopted as the teacher protocol (no keep claim).**
+  - MTKD-last vs MTKD, 5 folds × 2 seeds: **+0.82 pt**, CI [−1.68, +3.59], P = 0.74 (fixed folds [−0.89, +2.57]); predicted +0.5 to +1.
+    - Per fold: S1 +0.33, S2 +4.78, S3 −0.90, S4 −1.08, S5 +0.96.
+  - vs FT: +0.28, CI [−1.96, +2.44] (predicted 0 to +0.5). MTKD-last = FT; the fold-2 harm is gone (S2 vs FT +0.97).
+  - Falsifier not triggered: FR Δ vs MTKD on folds 1/4/5 is −0.5 / −2.1 / +1.6 (none ≤ −3). EN Δ +1.2 / −0.1 / +0.4; S3 EN −2.8 (FR +1.0).
+  - **Secondary held:** the last FR teachers have train conf 0.998, agree 1.000, off-label 0.41 on every fold.
+  - **Learned:** removing the fold-2 harm doesn't turn MTKD into a gain. With label-consistent teachers everywhere, MTKD ≈ FT (+0.3), which supports the "soft labels repeat the labels" explanation. From now on the last-epoch FR teachers are the default (B021 uses them).
+  - Infra note: `ark fetch` timed out after 4/6 files and B021 had already been submitted to the lane. The missing files were recovered with `kaggle kernels output ngnghung/mtkd4ser-ar/29` (a past version's output stays downloadable).
 
 ### B020_L1 – a 1-layer DistilHuBERT student: does KD pay when the student is much weaker? (written 2026-11-07, before the run)
 - **Change:** `--NUM_LAYERS 1` for both FT and MTKD (recipe B otherwise, dev-selected teachers as in B002). Screen with seed 42 × 5 folds (10 jobs); add seed 43 only if the screen gain is ≥ +1.5.
