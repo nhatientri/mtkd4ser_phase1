@@ -24,7 +24,7 @@ from transformers import get_linear_schedule_with_warmup
 from .checkpoints import checkpoint_payload, ensure_dir, load_checkpoint
 from .config import Config, run_name
 from .constants import LABELS, LANG_ID_TO_KEY, NUM_CLASSES
-from .distill import Router, distill_loss
+from .distill import Router, kd_objective
 from .models import SERModel
 from .runtime import autocast, sync
 from .utils import as_torch_dataset, collate_fn, compute_metrics, print_confusion
@@ -51,6 +51,15 @@ class Trainer:
         self.router = router
         self.teacher_cache_sec = teacher_cache_sec
         self.teacher_diag = teacher_diag    # teachers.teacher_diagnostics output, saved in the results JSON
+        # --KD_TEACHERS: distil only from these teachers; clips left without one get plain CE (B014)
+        self.kd_keep = None
+        if cfg.KD_TEACHERS and router is not None:
+            keep = [k.strip() for k in cfg.KD_TEACHERS.split(",") if k.strip()]
+            unknown = set(keep) - set(router.teacher_langs)
+            if unknown:
+                raise ValueError(f"--KD_TEACHERS {cfg.KD_TEACHERS}: unknown teacher(s) {sorted(unknown)}; "
+                                 f"this run has {router.teacher_langs}")
+            self.kd_keep = torch.tensor([1.0 if k in keep else 0.0 for k in router.teacher_langs], device=device)
 
         g = torch.Generator()
         g.manual_seed(cfg.SEED)
@@ -136,15 +145,15 @@ class Trainer:
             with autocast(self.device, cfg.AMP):
                 s_logits = model(x, m)
             s_logits = s_logits.float()
-            loss_ce = self.ce(s_logits, y)
             if self.teacher_logits is not None:
                 t_logits = self.teacher_logits[batch["idx"].to(self.device)]          # (B,K,C)
                 w = self.router(s_logits.detach(), t_logits, lid)                     # (B,K)
-                loss_kd = distill_loss(s_logits, t_logits, w, cfg.TEMPERATURE)
-                loss = (1.0 - cfg.LAMBDA_KD) * loss_ce + cfg.LAMBDA_KD * loss_kd
-                w_sum += w.sum(0)
+                loss, loss_ce, loss_kd = kd_objective(s_logits, y, t_logits, w, cfg.LAMBDA_KD,
+                                                      cfg.TEMPERATURE, self.kd_keep)
+                w_sum += (w if self.kd_keep is None else w * self.kd_keep).sum(0)
                 tot["loss_kd"] += loss_kd.item()
             else:
+                loss_ce = self.ce(s_logits, y)
                 loss = loss_ce
 
             self.scaler.scale(loss / accum).backward()

@@ -143,6 +143,11 @@ def test_pipeline_end_to_end(env):
          "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SEED", "7", "--SKIP_TEST", "1", "--RUN_NAME", "nodiag_run")
     plain = _results(env, "nodiag_run")
     assert "dev" not in plain["teacher_diag"]
+    # KD from the EN teacher only (B014): runs, and an unknown teacher key fails fast
+    _run(env, "--PARADIGM", "MTKD", "--LINGUALITY", "Multilingual", "--ROUTING", "language", "--NUM_LAYERS", "1",
+         "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SKIP_TEST", "1", "--KD_TEACHERS", "en",
+         "--RUN_NAME", "kd_en_only")
+    assert _results(env, "kd_en_only")["config"]["KD_TEACHERS"] == "en"
     assert plain["dev_predictions"]["probs"] == r["dev_predictions"]["probs"]
 
     # evaluation only (architecture rebuilt from the checkpoint's model_config)

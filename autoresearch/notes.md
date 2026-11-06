@@ -452,4 +452,27 @@ The memory of the search across sessions. Before each run, write the hypothesis.
 - **Tried before:** A005 *raised* the base EN LR (6e-5, discard). No lower LR was tried, and none on a large model.
 - **Cost:** 3 × ~100 GPU-min. s42 + s43 run in parallel on lane 2; s44 goes on lane 1 after D002s43.
 
+### B014_kdEN – KD from the EN teacher only; FR clips get plain CE (written 2026-11-06, before the code)
+- **Change:** new flag `--KD_TEACHERS en`. Teachers not listed get router weight 0. A clip left with no teacher gets the FT loss, CE with weight 1 (per sample: (1 − λ·Σw)·CE + λ·KD). EN clips are unchanged from MTKD, and FR clips are trained exactly as in FT. Protocol D002: 3 folds × seeds 42/43, compared with D002_MTKD3f + D002s43 (MTKD) and D002_FT3f + D002s43 (FT).
+- **Observed:**
+  - MTKD hurts S2F2 with both seeds (−4.2 / −3.5 pt UR_lang_mean), all from FR (−8.3 / −6.2).
+  - S2F2's FR teacher is the near-uniform, underconfident one (train conf 0.50, off-label 0.705 of a possible 0.75, 11% train errors; D001).
+  - EN Δ(MTKD − FT) ≈ 0 on every fold, so whatever MTKD loses comes through the FR KD term.
+- **Mechanism:** on S2F2 the FR KD target is close to uniform, so the KD term pulls the student's FR outputs toward "unsure" and fights the CE term on 8% of the batches. Removing it restores the FT signal for FR. On EN nothing changes.
+- **Prediction:**
+  - **S2F2:** UR_lang_mean back to the FT level, i.e. +3 to +4 pt vs MTKD (FR +6 to +8), with both seeds.
+  - S1F1 / S3F3: within ±2 pt of MTKD. S3F3 may lose some, since its FR KD looked helpful with seed 42 (+5.2).
+  - **Overall:** ≈ FT (Δ vs FT within ±1), +1 to +2 vs MTKD.
+  - Secondary: EN agreement with the EN teacher stays at the MTKD level.
+- **Falsified if:** S2F2 stays ≥ 3 pt below FT with both seeds, i.e. the harm doesn't come from the FR KD term.
+- **Detectable?:**
+  - S2F2 alone: the MTKD−FT gap was −4.2 / −3.5 with only 0.7 pt between seeds, so a ~4 pt recovery is visible with fixed-fold rigor on S2F2.
+  - The overall +1–2 pt vs MTKD is **not** detectable (3-fold, 2-seed all-level CI ≈ ±3.4). The claim here is about S2F2 and the mechanism, not a keep.
+- **Evidence: analogous.** Zhang, Chen & Wang 2022, *Confidence-Aware Multi-Teacher Knowledge Distillation* (CA-MKD, https://arxiv.org/abs/2201.00007).
+  - Label-free multi-teacher weighting can mislead the student when some teachers predict poorly. Weighting each teacher per sample by the cross-entropy of its prediction against the ground truth fixes this and beats prior multi-teacher KD.
+  - Setting: image classification, several architectures. Similarity: medium.
+  - Dropping a teacher is the hard version of their soft weighting. If this holds, CA-MKD-style weighting is the next step.
+- **Tried before:** listed as idea (a) after C002 and in D001 but never run. The confidence router (B006) weighted teachers by their own confidence, not by agreement with the label, and was near-uniform.
+- **Cost:** 6 jobs in one kernel, ≈ 70 GPU-min.
+
 ## Needs human

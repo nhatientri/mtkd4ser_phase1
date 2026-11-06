@@ -79,3 +79,7 @@ This is an offline analysis of the saved JSONs (D001):
 - `test_rigor.py` (new): exact reproduction of the old check, seed resampling widening the CI, and fold pooling.
 - `test_ark.py`: two parallel jobs on a shared cache, and `screen_jobs`.
 - `test_smoke.py`: `teacher_diag` and dev probabilities in a real run.
+
+## 7. `--KD_TEACHERS` (B014)
+
+`--KD_TEACHERS en` distils from the listed teachers only (comma list of teacher keys; empty = all, the default). The dropped teachers get router weight 0, and each clip's loss becomes (1 − λ·Σ_k w_k)·CE + λ·KD (`distill.kd_objective`). With language routing, FR clips then get plain CE, exactly as in FT, and EN clips are unchanged from MTKD. Without the flag the loss is the standard (1 − λ)·CE + λ·KD, bit-identical to before (`tests/test_distill.py`).

@@ -87,3 +87,34 @@ def test_single_teacher_kd_is_k1():
     s, t = _rand(K=1)
     w = UniformRouter(["teacher"])(s, t, torch.zeros(len(s), dtype=torch.long))
     assert torch.allclose(distill_loss(s, t, w, 2.0), kl_per_sample(s, t, 2.0).mean())
+
+
+def test_kd_objective_default_is_the_standard_loss():
+    from mtkd4ser.distill import distill_loss, kd_objective
+    torch.manual_seed(0)
+    s, t = torch.randn(6, 4), torch.randn(6, 2, 4)
+    y, w = torch.randint(0, 4, (6,)), torch.softmax(torch.randn(6, 2), -1)
+    loss, ce, kd = kd_objective(s, y, t, w, 0.25, 5.0)
+    ref = 0.75 * F.cross_entropy(s, y) + 0.25 * distill_loss(s, t, w, 5.0)
+    assert torch.equal(loss, ref)
+    # keeping every teacher with a mask gives the same loss (weights sum to 1 per sample)
+    assert torch.allclose(kd_objective(s, y, t, w, 0.25, 5.0, keep=torch.ones(2))[0], ref, atol=1e-6)
+
+
+def test_kd_teachers_dropped_teacher_clips_get_plain_ce():
+    """--KD_TEACHERS en with language routing: FR clips (routed to the FR teacher) are trained as in FT."""
+    from mtkd4ser.distill import distill_loss, kd_objective
+    torch.manual_seed(1)
+    s, t, y = torch.randn(4, 4), torch.randn(4, 2, 4), torch.randint(0, 4, (4,))
+    w = torch.tensor([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]])           # 2 EN clips, 2 FR clips
+    loss, _, kd = kd_objective(s, y, t, w, 0.25, 5.0, keep=torch.tensor([1.0, 0.0]))
+    ce_i = F.cross_entropy(s, y, reduction="none")
+    kl_en = distill_loss(s[:2], t[:2], w[:2], 5.0) * 2 / 4                       # batch mean over all 4 clips
+    expected = ((0.75 * ce_i[:2]).sum() + ce_i[2:].sum()) / 4 + 0.25 * kl_en
+    assert torch.allclose(loss, expected, atol=1e-6) and torch.allclose(kd, kl_en, atol=1e-6)
+    # the FR clips' gradient is exactly the CE gradient: no KD term reaches them
+    s_ = s.clone().requires_grad_(True)
+    kd_objective(s_, y, t, w, 0.25, 5.0, keep=torch.tensor([1.0, 0.0]))[0].backward()
+    s2 = s.clone().requires_grad_(True)
+    (F.cross_entropy(s2, y, reduction="none")[2:].sum() / 4).backward()
+    assert torch.allclose(s_.grad[2:], s2.grad[2:], atol=1e-6)

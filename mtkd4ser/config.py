@@ -58,6 +58,9 @@ class Config:
     # 1 = before training, also run the teachers once over dev and save their per-clip probabilities and
     # soft-label stats in the results JSON (teacher_diag.dev). Diagnostics only; training is unchanged.
     TEACHER_DEV_DIAG: int = 0
+    # comma list of teacher keys to distil from (e.g. "en"); empty = all. Clips whose routed teachers are all
+    # dropped get plain CE, as in FT (B014).
+    KD_TEACHERS: str = ""
 
     # ---- checkpoints / IO
     SAVE_DIR: str = "./checkpoints"         # ark.py passes its own on Kaggle

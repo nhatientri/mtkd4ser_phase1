@@ -116,3 +116,22 @@ def distill_loss(s_logits, t_logits, weights, temperature):
     """Per-sample weighted KD loss (scalar)."""
     kl = kl_per_sample(s_logits, t_logits, temperature)    # (B,K)
     return (weights * kl).sum(dim=1).mean()
+
+
+def kd_objective(s_logits, labels, t_logits, weights, lam, temperature, keep=None):
+    """
+    The student's training loss; returns (loss, ce, kd) for logging.
+      keep None : (1−λ)·CE + λ·KD, both averaged over the batch (the standard MTKD loss)
+      keep (K,) : 0/1 per teacher (--KD_TEACHERS). Dropped teachers get router weight 0, and each clip
+                  gets (1 − λ·Σ_k w_k)·CE + λ·KD, so a clip with no teacher left is trained exactly
+                  as in FT (plain CE) instead of with a down-weighted CE.
+    """
+    if keep is None:
+        ce = F.cross_entropy(s_logits, labels)
+        kd = distill_loss(s_logits, t_logits, weights, temperature)
+        return (1.0 - lam) * ce + lam * kd, ce, kd
+    weights = weights * keep
+    ce_i = F.cross_entropy(s_logits, labels, reduction="none")                # (B,)
+    kd = distill_loss(s_logits, t_logits, weights, temperature)               # 0 for clips without a teacher
+    loss = ((1.0 - lam * weights.sum(dim=1)) * ce_i).mean() + lam * kd
+    return loss, ce_i.mean(), kd
