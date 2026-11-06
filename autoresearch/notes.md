@@ -642,5 +642,22 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - MixSpeech (Meng et al. 2021, https://arxiv.org/abs/2102.12664): weighted mixing of speech features improves low-resource ASR. Different task (ASR, features rather than waveforms). Similarity: low–medium.
 - **Tried before:** only B017's side arm (above).
 - **Cost:** 7 jobs, one lane, ≈ 95 GPU-min.
+- **Outcome B018 (2026-11-07): FAILED on UR, held on calibration. DISCARD.**
+  - MIX-FT vs FT, 5 folds × 2 seeds: −1.14 pt, CI [−3.54, +1.22], P = 0.18 (fixed folds [−3.19, +0.93]).
+  - Per fold: S1 −1.53, S2 +0.70, S3 −0.82, S4 −3.49, S5 −0.57. EN 0.647 vs 0.664, FR 0.700 vs 0.705, macro-F1 0.652 vs 0.666.
+  - B017's +1.1 lead was one seed on S3F3, i.e. noise.
+  - **Secondary:** the train–dev gap shrank as predicted (train UR at the best epoch 0.73 vs 0.87). Calibration improved a lot: dev ECE 0.083 vs 0.197, NLL 0.87 vs 1.22, conf 0.73 vs 0.86.
+  - **Learned:** mixup makes the student much better calibrated but not more accurate within 15 min; it underfits instead. Worth noting if calibrated probabilities matter downstream (e.g. `predict_video.py` confidences). It is not a UR lever.
+
+**Phase B/D status after B014–B018 (2026-11-07):** no change beats FT on 5 folds × 2 seeds. Every |gain| ≤ 1.2 pt with CIs of about ±2.3:
+  - MTKD, KD-EN, label gate and mixup-FT;
+  - the last-epoch FR teacher (fold 2 only);
+  - mixup + online teachers (harmful, at 2× cost).
+
+The KD ceiling here is set by the teachers:
+  - the EN teachers memorise their train clips and are only a few points better than the student on unseen speakers;
+  - the FR teachers are selected on 2 dev speakers.
+
+Remaining levers need more than a 15-min budget (stronger teachers, patient function matching) or more FR data.
 
 ## Needs human
