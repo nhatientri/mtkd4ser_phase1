@@ -27,14 +27,14 @@ def _working_tree_ref():
     return ref or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=PROJECT, text=True).strip()
 
 
-def _build_and_run(tmp, root, run, main_args, lock=False, phase="A"):
+def _build_and_run(tmp, root, run, main_args, lock=False, phase="A", **extra_env):
     a = types.SimpleNamespace(run=run, phase=phase, budget=0.0, lock=lock, main_args=main_args, lane=1, slug=None, attach=None)
     ark.build(a, ref=_working_tree_ref())
     work = os.path.join(root, "working")
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     env = dict(os.environ, ARK_KAGGLE_ROOT=root, ARK_SKIP_PIP="1", HF_HUB_OFFLINE="1",
-               TRANSFORMERS_OFFLINE="1", CUDA_VISIBLE_DEVICES="")
+               TRANSFORMERS_OFFLINE="1", CUDA_VISIBLE_DEVICES="", **extra_env)
     r = subprocess.run([sys.executable, os.path.join(tmp, "build", run, "run.py")], env=env, cwd=work,
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout[-3000:] + "\n" + r.stderr[-3000:]
@@ -87,6 +87,41 @@ def test_ark_kernel_offline(tmp_path, monkeypatch):
     assert "test" not in r and r["dev"]["n"] == 16 and "UR_lang_mean" in r["dev"] and r["history"]
     assert not [f for f in os.listdir(os.path.join(work, "ckpt")) if f.endswith(".pth")]
     assert os.path.isfile(os.path.join(work, "run.log"))
+    assert r["teacher_diag"]["train"]["en"]["en"]["n"] > 0          # CHANGE14 soft-label stats saved
+
+    # 3) two jobs side by side (D003; ARK_PARALLEL forces the two-GPU path on CPU), same fold → shared
+    #    teacher cache; both finish, and run.log keeps both jobs' output in job order
+    mtkd = ["--PARADIGM", "MTKD", "--LINGUALITY", "Multilingual", *common,
+            "--TEACHER_EN_CKPT", "@teachers/teachers_EN.pth", "--TEACHER_FR_CKPT", "@teachers/teachers_FR.pth"]
+    work = _build_and_run(tmp, root, "exp2", ["@@A", *mtkd, "@@B", *mtkd, "--SEED", "7"], phase="B",
+                          ARK_PARALLEL="2")
+    for job in ("exp2_A", "exp2_B"):
+        assert "UR_lang_mean" in json.load(open(os.path.join(work, "ckpt", "results", f"{job}.json")))["dev"]
+        assert os.path.isfile(os.path.join(work, "logs", f"{job}.log"))
+    log = open(os.path.join(work, "run.log")).read()
+    assert log.index("--RUN_NAME exp2_A") < log.index("--RUN_NAME exp2_B")
+    assert json.load(open(os.path.join(work, "ark_summary.json")))["returncode"] == {"exp2_A": 0, "exp2_B": 0}
+
+
+def test_crossfold_screen_jobs(tmp_path):
+    import crossfold
+    rec = tmp_path / "recipe_B.args"
+    rec.write_text("@@MTKD --PARADIGM MTKD --SESSION 1 --CAFE_FOLD 1 --TEACHER_EN_CKPT @teachers/teachers_v1_EN.pth\n"
+                   "       --TEACHER_FR_CKPT @teachers/teachers_v1_FR.pth --SEED 42\n")
+    toks, attach = crossfold.screen_jobs(str(rec), [1, 3], ["--TEACHER_DEV_DIAG", "1"])
+    jobs = ark._split_jobs("run", toks, 15.0)
+    assert [r for r, _ in jobs] == ["run_MTKDF1", "run_MTKDF3"] and attach == ["mtkd4ser-teachers-f3"]
+    f3 = jobs[1][1]
+    assert f3[f3.index("--SESSION") + 1] == "3" and f3[f3.index("--CAFE_FOLD") + 1] == "3"
+    assert f3[f3.index("--TEACHER_FR_CKPT") + 1] == "@teachers/teachers_f3_FR.pth"
+    assert f3[f3.index("--TEACHER_DEV_DIAG") + 1] == "1" and f3.count("--SESSION") == 1
+    ft = tmp_path / "recipe_B_ftbase.args"
+    ft.write_text("@@FT --PARADIGM FT --SESSION 1 --CAFE_FOLD 1\n")
+    assert crossfold.screen_jobs(str(ft), [2], [])[1] == []                 # FT attaches no teachers
+    oof = tmp_path / "recipe_B_oof.args"
+    oof.write_text("@@MTKD --PARADIGM MTKD --TEACHER_EN_CKPT @teachers/a.pth,@teachers/b.pth\n")
+    with pytest.raises(ValueError, match="not a teachers-v1"):
+        crossfold.screen_jobs(str(oof), [1], [])
 
 
 def test_ark_cli_budget_flag_not_swallowed(tmp_path, monkeypatch):

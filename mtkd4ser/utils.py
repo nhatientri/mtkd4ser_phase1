@@ -4,7 +4,7 @@ utils.py – batching and metrics.
 
 import numpy as np
 import torch
-from sklearn.metrics import confusion_matrix, recall_score
+from sklearn.metrics import confusion_matrix, f1_score, recall_score
 
 from .constants import LANG_ID_TO_KEY, NUM_CLASSES
 
@@ -49,30 +49,67 @@ def collate_fn(batch):
 # Metrics
 # ---------------------------------------------------------------------------
 
-def compute_metrics(y_true, y_pred, lang_ids=None) -> dict:
+ECE_BINS = 15
+CALIBRATION_KEYS = ("NLL", "Brier", "ECE", "conf")
+
+
+def calibration_metrics(y_true, probs, n_bins: int = ECE_BINS) -> dict:
     """
-    UR = unweighted (macro) recall, WR = weighted recall, acc.
-    If lang_ids is given, also UR/WR/acc per language (UR_en, UR_fr, ...) and
+    How well the predicted class probabilities (N, C) match reality:
+      NLL   = mean −log p(true class)
+      Brier = mean Σ_c (p_c − 1[c = true])², in [0, 2]
+      ECE   = expected calibration error: |accuracy − mean confidence| per equal-width
+              confidence bin, weighted by the share of clips in the bin
+      conf  = mean max-probability (compare with acc: conf > acc means overconfident)
+    """
+    t = np.asarray(y_true, dtype=np.int64)
+    p = np.asarray(probs, dtype=np.float64)
+    if len(t) == 0:
+        return {k: float("nan") for k in CALIBRATION_KEYS}
+    p_true = p[np.arange(len(t)), t]
+    conf, correct = p.max(axis=1), p.argmax(axis=1) == t
+    bins = np.minimum((conf * n_bins).astype(np.int64), n_bins - 1)
+    ece = sum(abs(correct[bins == b].mean() - conf[bins == b].mean()) * (bins == b).mean()
+              for b in range(n_bins) if (bins == b).any())
+    return {
+        "NLL": float(-np.log(np.clip(p_true, 1e-12, None)).mean()),
+        "Brier": float(((p - np.eye(p.shape[1])[t]) ** 2).sum(axis=1).mean()),
+        "ECE": float(ece),
+        "conf": float(conf.mean()),
+    }
+
+
+def compute_metrics(y_true, y_pred, lang_ids=None, probs=None) -> dict:
+    """
+    UR = unweighted (macro) recall, WR = weighted recall, acc, F1 = macro-F1 (over the classes
+    present, like UR; unlike UR it also penalises false alarms, e.g. predicting "neutral" too often).
+    If probs (N, C) is given, also the calibration metrics NLL / Brier / ECE / conf.
+    If lang_ids is given, also every metric per language (UR_en, F1_fr, ECE_en, ...) and
     UR_lang_mean = mean of per-language UR (the model-selection metric for
     multilingual runs, so the small FR set is not drowned out by EN).
     """
     y_true = np.asarray(y_true)
     y_pred = np.asarray(y_pred)
+    probs = None if probs is None else np.asarray(probs)
     labels = list(range(NUM_CLASSES))
 
-    def _block(t, p):
+    def _block(t, p, pr):
         if len(t) == 0:
-            return {"UR": float("nan"), "WR": float("nan"), "acc": float("nan"), "n": 0}
-        present = sorted(set(t.tolist()))
-        return {
-            "UR": float(recall_score(t, p, labels=present, average="macro", zero_division=0)),
-            "WR": float(recall_score(t, p, labels=labels, average="weighted", zero_division=0)),
-            "acc": float((t == p).mean()),
-            "n": int(len(t)),
-        }
+            out = {"UR": float("nan"), "WR": float("nan"), "acc": float("nan"), "F1": float("nan"), "n": 0}
+        else:
+            present = sorted(set(t.tolist()))
+            out = {
+                "UR": float(recall_score(t, p, labels=present, average="macro", zero_division=0)),
+                "WR": float(recall_score(t, p, labels=labels, average="weighted", zero_division=0)),
+                "acc": float((t == p).mean()),
+                "F1": float(f1_score(t, p, labels=present, average="macro", zero_division=0)),
+                "n": int(len(t)),
+            }
+        if pr is not None:
+            out.update(calibration_metrics(t, pr))
+        return out
 
-    m = _block(y_true, y_pred)
-    out = {"UR": m["UR"], "WR": m["WR"], "acc": m["acc"], "n": m["n"]}
+    out = _block(y_true, y_pred, probs)
 
     if lang_ids is not None:
         lang_ids = np.asarray(lang_ids)
@@ -80,11 +117,9 @@ def compute_metrics(y_true, y_pred, lang_ids=None) -> dict:
         for lid in sorted(set(lang_ids.tolist())):
             key = LANG_ID_TO_KEY.get(lid, str(lid))
             sel = lang_ids == lid
-            b = _block(y_true[sel], y_pred[sel])
-            out[f"UR_{key}"] = b["UR"]
-            out[f"WR_{key}"] = b["WR"]
-            out[f"acc_{key}"] = b["acc"]
-            out[f"n_{key}"] = b["n"]
+            b = _block(y_true[sel], y_pred[sel], None if probs is None else probs[sel])
+            for name, value in b.items():
+                out[f"{name}_{key}"] = value
             per_lang_ur.append(b["UR"])
         out["UR_lang_mean"] = float(np.mean(per_lang_ur)) if per_lang_ur else out["UR"]
     return out

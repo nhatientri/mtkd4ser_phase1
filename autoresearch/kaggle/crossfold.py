@@ -5,6 +5,10 @@ crossfold.py – build the cross-fold check kernels (fold k = IEMOCAP session k 
     python autoresearch/kaggle/crossfold.py students 2 3        # FT + MTKD students     -> mtkd4ser-cv-f{k}
     python autoresearch/kaggle/crossfold.py students 2 --only MTKD
     python autoresearch/kaggle/crossfold.py report               # test UR over folds: mean ± std, paired Δ, bootstrap
+    python autoresearch/kaggle/crossfold.py screen <run> --recipe autoresearch/recipe_B.args [--folds 1 2 3]
+                                               [--lane 2] [--extra "--TEACHER_DEV_DIAG 1"]
+        # dev-only experiment kernel (SKIP_TEST 1): every recipe job once per fold, tagged <TAG>F<k>,
+        # with that fold's teachers attached. Compare two such runs with autoresearch/rigor.py (D002).
 
 Recipe flags are replaced in place rather than appended: run.py resolves every @teachers/ argument,
 so a stale teachers_v1 path left in the args would fail on kernels that do not attach teachers-v1.
@@ -39,6 +43,52 @@ def students(k, only=None):
 
 def teachers(k):
     return setv(ark._read_recipe("autoresearch/recipe_A.args", None, []), SESSION=k, CAFE_FOLD=k)
+
+
+def _teacher_name(k):
+    return "teachers_v1" if k == 1 else f"teachers_f{k}"
+
+
+def screen_jobs(recipe: str, folds: list[int], extra: list[str]) -> tuple[list[str], list[str]]:
+    """main.py tokens for every (recipe job, fold) and the teacher kernels to attach besides teachers-v1."""
+    jobs, cur = [], None
+    for t in ark._read_recipe(recipe, None, []):
+        if t.startswith("@@"):
+            cur = (t[2:], [])
+            jobs.append(cur)
+        elif cur is None:
+            cur = ("job", [t])
+            jobs.append(cur)
+        else:
+            cur[1].append(t)
+    flags = dict(zip(extra[::2], extra[1::2]))
+    toks, attach = [], set()
+    for tag, args in jobs:   # only the locked per-fold teachers can be swapped per fold
+        if "--TEACHER_CKPT" in args:
+            raise ValueError(f"{tag}: single-teacher KD recipes are not supported by screen")
+        for f in ("--TEACHER_EN_CKPT", "--TEACHER_FR_CKPT"):
+            if f not in args:
+                continue
+            v = args[args.index(f) + 1]
+            if "," in v or not v.startswith("@teachers/teachers_v1_"):
+                raise ValueError(f"{tag}: {f} {v} is not a teachers-v1 checkpoint (OOF lists can't be swapped per fold)")
+    for k in folds:
+        for tag, args in jobs:
+            fold_flags: dict[str, object] = {"SESSION": k, "CAFE_FOLD": k}
+            if "--TEACHER_EN_CKPT" in args or "--TEACHER_FR_CKPT" in args:
+                fold_flags.update(TEACHER_EN_CKPT=f"@teachers/{_teacher_name(k)}_EN.pth",
+                                  TEACHER_FR_CKPT=f"@teachers/{_teacher_name(k)}_FR.pth")
+                if k != 1:
+                    attach.add(f"mtkd4ser-teachers-f{k}")
+            fold_flags.update({f.lstrip("-"): v for f, v in flags.items()})
+            toks += [f"@@{tag}F{k}", *setv(args, **fold_flags)]
+    return toks, sorted(attach)
+
+
+def screen(run: str, recipe: str, folds: list[int], lane: int, extra: list[str]):
+    toks, attach = screen_jobs(recipe, folds, extra)
+    ark.main(["build", run, "--phase", "B", "--lane", str(lane), *(["--attach", *attach] if attach else []),
+              "--", *toks])
 
 
 def _results():
@@ -84,6 +134,17 @@ def report(n_boot: int = 2000):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["report"]:
         report()
+        sys.exit()
+    if sys.argv[1:2] == ["screen"]:
+        import argparse
+        ap = argparse.ArgumentParser(prog="crossfold.py screen")
+        ap.add_argument("run")
+        ap.add_argument("--recipe", required=True)
+        ap.add_argument("--folds", type=int, nargs="+", default=[1, 2, 3])
+        ap.add_argument("--lane", type=int, default=1)
+        ap.add_argument("--extra", default="", help="main.py flags set in every job, e.g. '--TEACHER_DEV_DIAG 1'")
+        s = ap.parse_args(sys.argv[2:])
+        screen(s.run, s.recipe, s.folds, s.lane, s.extra.split())
         sys.exit()
     args = sys.argv[1:]
     only = args[args.index("--only") + 1:] if "--only" in args else None

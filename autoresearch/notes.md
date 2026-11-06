@@ -159,4 +159,168 @@ The memory of the search across sessions. Before each run, write the hypothesis.
     - (b) Calibrate or soften the FR teacher (it was trained on these exact clips, so its train-set logits are near one-hot and overconfident).
     - (c) Regularise the MFCC student (SpecAugment-style masking, a smaller network) before using it as a KD testbed.
 
+### D001_kddiag – why does the FR teacher hurt? Teacher soft-label quality + student–teacher agreement (written 2026-11-06, before any code)
+- **Change:** measurement only; no model, loss or data change.
+  - New metrics: macro-F1 always. When probabilities are available, also NLL, Brier score, ECE (15 bins) and mean confidence. Per-clip dev probabilities are saved from now on.
+  - Teacher diagnostics, per teacher, on its own-language train clips. These are the exact soft labels the students were trained on (teachers-v1 cache, S1F1):
+    - agreement with the hard label;
+    - mean max-prob at T=1;
+    - **off-label mass at the KD temperature**, 1 − p_T(true class) at T=5: the part of the KD target that the hard label doesn't already give.
+  - Teachers-v1 dev predictions, used for student–teacher top-1 agreement (fidelity). The students come from the saved dev predictions of B001/B002 (DistilHuBERT) and C001/C002 (MFCC), so **no student is retrained**. The FT twin is the independent-student control from Stanton et al.
+- **Observed:**
+  - MTKD vs FT splits by language with both students: EN +1.7 / FR −1.7 (5-fold, DistilHuBERT) and EN +2.8 / FR −4.5 (C002 vs C001).
+  - Teacher gap recovered (5-fold test) = (MTKD − FT) / (teacher − FT): EN (0.632 − 0.615) / (0.691 − 0.615) ≈ +22%; FR (0.625 − 0.642) / (0.725 − 0.642) ≈ −20%. The FR student gets worse although its teacher is 8 pt better.
+  - At their saved checkpoints the teachers fit their train clips very differently: FR (WavLM) train acc 0.973 (epoch 20, 336 clips) vs EN (wav2vec2) 0.893 (epoch 6). Both were measured in train mode, so the eval-mode cache is likely even closer to the labels.
+  - C002's FR dev decays over training (≈0.50 → 0.35–0.45 by the last epoch) while C001's stays at 0.47–0.51. Both reach FR train UR 1.0.
+- **Mechanism (H_memo):**
+  - The FR teacher memorised its 336 train clips, so its soft labels on those clips are near one-hot: overconfident relative to how it does on new speakers, and carrying almost nothing the hard label doesn't. On FR clips, KD therefore adds no information, only extra pressure (T-scaled) to fit 8 speakers, which speeds up FR overfitting.
+  - The EN teacher fits only about 89% of its train clips, so its soft labels differ from the labels (happy/neutral ambiguity) and act as information or regularisation. Hence EN gains and FR loses.
+  - **Rivals:**
+    - **H_err:** the FR teacher passes on confident *errors*, as the OOF teachers did for EN (B013).
+    - **H_cal:** the FR teacher is worse calibrated on new speakers than the EN teacher.
+- **Prediction:**
+  - P1 (core, train-set soft labels):
+    - The FR teacher agrees with its own train labels on ≥ 97% of clips (≤ 10 errors).
+    - Its mean off-label mass at T=5 is clearly lower than the EN teacher's: ≥ 30% lower, with the clip-bootstrap CI of the difference excluding 0.
+  - P2 (H_cal, expected *not* to separate the teachers): on S1F1 dev, both teachers are overconfident (mean confidence > accuracy), and FR's ECE is not above EN's beyond the noise.
+  - Secondary (fidelity, P3): on EN dev clips, MTKD students agree with the EN teacher more than their FT twins do (C001→C002 Δ > 0 with P(gain>0) ≥ 0.9; B001→B002 Δ ≥ 0). On FR dev clips, MTKD's agreement gain with the FR teacher is ≤ the EN gain.
+  - Macro-F1 gives the same keep/discard verdicts as UR for B001→B002 and C001→C002 (|ΔF1 − ΔUR| ≤ 1 pt).
+- **Falsified if:**
+  - The FR off-label mass is ≥ the EN teacher's: the FR soft labels are as informative as EN's.
+  - Or the FR teacher is wrong on > 5% of its own train clips: then H_err is live.
+  - Or MTKD raises agreement with the FR teacher on FR dev at least as much as with the EN teacher on EN dev: the FR teacher's behaviour *is* being transferred, so the harm is in what is transferred.
+- **Detectable?:**
+  - P1: yes. 3965 EN / 336 FR train clips, so one FR clip = 0.3 pt and clip-bootstrap CIs are narrow.
+  - P3 on EN: yes for Δ ≳ 2 pt. 481 dev clips, 3 vs 3 seeds, paired bootstrap as in rigor.py.
+  - P3 on FR: low power. 84 dev clips, so one clip = 1.2 pt and only Δ ≳ 7 pt is detectable. A null on FR is weak evidence.
+  - P2: ECE on 84 FR clips is very noisy, so it is descriptive only.
+  - The decision rests on P1, with P3-EN as support.
+  - Cost: macro-F1 and P3 joins are CPU-only on saved JSONs. The teacher numbers come for free from D002's MTKD kernel: per-language train-set stats are computed from the cache that run builds anyway, and `--TEACHER_DEV_DIAG 1` adds one teacher pass over dev. No separate kernel.
+  - Note: the existing logs have only *pooled* stats (all 4301 train clips, both languages): EN teacher acc 0.900, max-prob 0.961; FR teacher acc 0.399 (it is scored mostly on EN clips), max-prob 0.939. Per-language numbers are new.
+- **Evidence: analogous** (general KD; no SER-specific study found):
+  - Menon et al. 2021, *A statistical perspective on distillation*, ICML (https://arxiv.org/abs/2005.10419): a teacher helps by supplying good estimates of the true class probabilities (a bias–variance trade-off), which is why more accurate teachers don't always distil better.
+    - Setting: theory, plus image and retrieval experiments. Similarity: medium.
+    - Implication: measure the teacher's probability quality, not its accuracy.
+  - Cho & Hariharan 2019, *On the Efficacy of Knowledge Distillation*, ICCV (https://arxiv.org/abs/1910.01348): larger teachers often don't make better teachers, and stopping the teacher's training early mitigates it.
+    - Setting: CIFAR-10 and ImageNet ResNets, capacity mismatch. Similarity: medium. It parallels a teacher trained to fit 97% of a 336-clip set.
+  - Stanton et al. 2021, *Does Knowledge Distillation Really Work?*, NeurIPS (https://arxiv.org/abs/2106.05945): defines top-1 agreement and predictive KL as fidelity metrics, with an independently trained student as the control. Students often fail to match teachers, and closer matching doesn't always generalise better.
+    - Setting: CIFAR-100 ResNets. Similarity: medium. It supplies the P3 method.
+- **Tried before:** partly.
+  - Teachers-v1 max-prob was measured pooled over both languages (≈0.95, with ≈90% label agreement; "Why KD ≈ FT" above), and per language only for the OOF teachers (B013).
+  - Never per language for teachers-v1, never on dev, and never student–teacher agreement. Next ideas (a) and (b) above are interventions; this experiment decides between them.
+- **If P1 holds, the next step:** idea (a), KD from the EN teacher only. H_memo predicts FR returns to FT level while the EN gain stays. Idea (b), softening or early-stopping the FR teacher, comes second.
+
+### D002_folds – decide on 1 seed × 3 folds instead of 3 seeds × fold 1 (written 2026-11-06, before any code)
+- **Change:** the phase-B decision protocol only; no model change.
+  - Baseline and candidate each run seed 42 on S1F1, S2F2 and S3F3. These are 3 jobs per kernel, the same as 3 seeds today. Folds 2–3 use the cross-fold teachers (`mtkd4ser-teachers-f2/-f3`).
+  - `rigor.py` pools the folds. The metric is the mean over folds of each fold's UR_lang_mean, and the bootstrap resamples clips within each (fold, language).
+  - New `crossfold.py screen` builds such kernels from any recipe.
+  - The first use re-runs the FT and MTKD baselines (B001/B002 recipes) this way.
+- **Observed:**
+  - Seed-to-seed spread of the phase-B students is small: B001 0.676/0.684/0.680 (sd 0.4 pt), B002 0.682/0.675/0.691 (0.8), B011 0.681/0.680/0.679 (0.1).
+  - Even so, the 3v3 clip-bootstrap CI is wide: B002 vs B001 [−1.5, +2.1], half-width ≈ 1.8 pt.
+  - The width therefore comes from the dev set: 481 EN clips from **one** speaker and 84 FR clips from two. Extra seeds re-measure the same 3 people.
+  - The cross-fold check showed how speaker-dependent effects are. Per-fold MTKD − FT on test ranged from −8.9 to +4.3 pt, and FR dev→test gaps reached 0.3.
+  - With a ±1.8 pt CI, the loop could only keep gains of ≳ 2 pt. 1 keep in ~20 ideas; both phases ended on the 6-discard rule.
+- **Mechanism:** the decision CI is dominated by dev-clip sampling, not seed noise. At the same GPU cost, three folds give about 3× the dev clips (≈ 1600 EN + 252 FR) and 9 dev speakers instead of 3. That should shrink the CI by ≈ √3, and speaker-specific wins average out instead of being kept.
+- **Prediction:**
+  - Pooled 3-fold MTKD-vs-FT CI half-width of **1.0–1.3 pt** (vs 1.8).
+  - Secondary: the spread of the per-fold Δs is larger than the 0.4–0.8 pt seed sd, i.e. speakers, not seeds, are the bigger noise source.
+- **Falsified if:** the pooled half-width is ≥ 1.5 pt. That would mean the extra folds bring as much fold-to-fold disagreement as they remove sampling noise. In that case, keep the old protocol.
+- **Detectable?:** yes. The half-width is computed directly (2000 resamples, Monte-Carlo error < 0.05 pt), and 1.8 vs ≤ 1.3 is a clear gap.
+  - Caveat: the bootstrap covers clip sampling within the chosen folds, not the choice of folds itself.
+- **Cost:** FT kernel 3 × 15 min + overhead ≈ 55 GPU-min. MTKD kernel ≈ 75 GPU-min, since each fold builds its own teacher cache (~6 min).
+  - Future MTKD candidates cost ≈ +12 GPU-min vs today for the same reason. FT candidates cost the same.
+  - D003 may cut both by about a third.
+- **Evidence: analogous.**
+  - Bouthillier et al. 2021, *Accounting for Variance in Machine Learning Benchmarks*, MLSys (https://arxiv.org/abs/2103.03098). Data sampling, initialisation and hyperparameters all add variance to benchmark comparisons. Varying more of these sources (e.g. the data split, not just the seed) brings an imperfect estimator closer to the ideal one at far lower compute.
+  - Setting: 5 deep-learning tasks, not SER. Similarity: medium.
+- **Tried before:** no. The 5-fold check (crossfold_report.txt) was a one-off test report with test enabled, not a dev decision protocol.
+- **Revision before any run (2026-11-06, after D004's offline outcome):**
+  - **The yardstick above was wrong.** A clip-only CI ignores seed noise (D004: it adds +0.8–1.4 pt of half-width) and the speaker-to-speaker spread of the gain. That spread is exactly what fold-1 decisions miss.
+  - Measured offline on the existing cross-fold runs (seed 42, best-epoch dev, MTKD − FT per fold): +0.9, −4.6, +2.6, −0.4, +1.8, so the **sd over folds is 2.8 pt** (EN 3.2, FR 5.9). The fold-1 seed-pair gains were +0.6, −0.8, +1.1 (**sd ≈ 1.0**). **The secondary prediction held:** speakers move the gain about 3× more than seeds do.
+  - Random-effects reading: per-fold gain variance 2.8² ≈ speaker effect² + seed² (≈1.0²) + clips² (≈0.9–1.0²), so the speaker effect sd is σ_f ≈ 2.4 pt. The standard error of "the gain on new speakers" is then:
+    - 3 seeds × fold 1: √(σ_f² + seed²/3 + clips²) ≈ **2.6 pt**, although its reported CI implies ≈ 1.3;
+    - 1 seed × 3 folds: √(2.8²/3) ≈ **1.6 pt** at the same cost;
+    - 5 folds: ≈ 1.25.
+  - **New primary claim:** at equal cost, 3 folds cut the standard error of the speaker-generalising gain by about 40%, and the old protocol was about 2× overconfident about it.
+  - Consequence: honest CIs get *wider* than the old reported ones (about ±3 pt with 3 folds). The loop can then only confirm gains that are about 3 pt or larger, or that hold consistently across folds. This is a property of the data (12 FR speakers, 1 EN dev speaker per fold), not a fixable budget problem.
+  - `rigor.py` now resamples folds as level 1, so the CI is about new speakers (`--fixed-folds` conditions on the chosen ones).
+  - **Prediction for the new runs** (FT and MTKD × S1–S3, seed 42):
+    - Per-fold dev gains scatter with sd 1.5–4 pt.
+    - The all-level rigor CI half-width is 2.5–4.5 pt and contains 0, consistent with the cross-fold Δ ≈ 0.
+  - **Falsified if:** the per-fold sd is < 1.5 pt, i.e. folds agree as well as seeds do, in which case the old protocol was fine. Or if the CI excludes 0.
+  - The runs are still needed:
+    - They are the 3-fold baselines for future candidates.
+    - They carry D001 (teacher stats on 3 folds instead of 1, and the student–teacher agreement P3 on folds 2–3).
+    - They test D003.
+  - Proposed loop rule (program.md): screen = 3 folds × 1 seed; confirm = add folds 4–5 and require a 5-fold rigor KEEP.
+
+### D003_2gpu – run two jobs at once if the Kaggle kernel has two T4s (written 2026-11-06)
+- **Change:** the generated kernel lists its GPUs (`nvidia-smi -L`, printed to the log). With ≥ 2, it runs the jobs two at a time, one per GPU (`CUDA_VISIBLE_DEVICES`). Otherwise it runs them one after another, as now.
+  - Teacher-cache files are written atomically (temp file + rename), so two jobs on the same fold can't corrupt a shared cache. The file format and key are unchanged.
+- **Observed:** kernels request `machine_shape NvidiaTeslaT4`, which Kaggle offers as "T4 ×2", but the code only ever uses `cuda:0`. 3-job kernels take 52–60 min wall time.
+- **Mechanism:** if quota is charged per session wall time, a second idle GPU is free compute. Two parallel jobs then cost half the GPU-min per job.
+- **Prediction:**
+  - (1) The log lists 2 × Tesla T4.
+  - (2) A 3-job kernel finishes in 2 rounds instead of 3, about ⅓ less wall time and quota.
+  - (3) Secondary, the key one for a time-budget protocol: per-epoch training time of a parallel job is within +10% of sequential (DistilHuBERT ≈ 82 s/epoch in B002). The budget then still buys the same amount of training.
+- **Falsified if:**
+  - Only 1 GPU is listed: nothing changes, because the kernel falls back to sequential.
+  - Or epochs are > 10% slower: CPU contention on the 4 vCPUs. Parallel runs would then get less training per budget and not be comparable to sequential ones, so turn it off.
+  - Or Kaggle's quota page charges more than wall time: the user checks it.
+- **Detectable?:** per-epoch seconds are logged every epoch, and historical spread is about ±6% (EN 200–225 s). So +10% shows up across ~30 epochs.
+- **Evidence: exploratory.**
+  - Kaggle's docs don't state how T4 ×2 sessions are charged.
+  - Community reports say P100 and T4 ×2 share one ~30 h pool, charged by session duration. These are unverified aggregator pages.
+  - The change is self-checking and falls back safely.
+- **Tried before:** no.
+
+### D004_hierboot – rigor.py resamples seeds as well as clips (written 2026-11-06)
+- **Change:** `rigor.py` adds a hierarchical bootstrap level. Within each fold, every resample draws that side's seeds with replacement, then clips within (fold, language). With one fold and seed resampling off, it reproduces the old numbers exactly.
+- **Observed:** the current bootstrap averages seeds and then resamples clips only. A side's seed-to-seed spread therefore never enters the CI.
+  - That is harmless for the phase-B students (sd 0.1–0.9 pt) but not for the EN teacher (sd 1.5 pt) or the MFCC student (C001 sd 1.7 pt).
+  - With about 20 decisions so far, an over-narrow CI also raises the chance of a false keep.
+- **Mechanism:** resampling at each level of a nested design (seed, then clip) keeps the error rate at its nominal level, where ignoring a level makes the CI too narrow.
+- **Prediction (offline, CPU only, on saved JSONs):**
+  - B002 vs B001 and B010 vs B002: CI half-width grows by ≤ 0.5 pt.
+  - C002 vs C001: it grows more (> 0.5 pt).
+  - No past verdict flips: every discard stays discarded, and A004 (WavLM FR, the only keep) stays KEEP with P(gain>0) ≥ 0.95.
+- **Falsified if:** a past verdict flips, or the widening for the student comparisons is > 0.5 pt (seed noise would then matter more than estimated).
+- **Detectable?:** yes. It is deterministic given the RNG seed, with 2000 resamples.
+- **Evidence: analogous.**
+  - Saravanan, Berman & Sober 2020, *Application of the hierarchical bootstrap to multi-level data in neuroscience*, NBDT (https://arxiv.org/abs/2007.07797). Resampling sequentially over the levels of a hierarchy keeps the Type-I error within bounds and retains more power than summarising methods.
+  - Setting: neuroscience multi-level data. Similarity: medium (the same statistical structure).
+- **Tried before:** no.
+- **Outcome (2026-11-06, offline on the saved JSONs, 2000 resamples, seed 0):**
+  - **Exact reproduction held:** with `--no-seed-resample` the new rigor prints the old numbers to the digit for all 7 past comparisons.
+  - **Verdicts held:**
+    - all 6 discards stay DISCARD;
+    - A004 (WavLM FR) stays KEEP: CI [+0.02, +17.74], P = 0.975 (was [+0.97, +17.11], P = 0.985).
+  - **The widening prediction FAILED.** The student comparisons widen by **+0.84 to +1.35 pt**, not ≤ 0.5:
+    - B002 vs B001: 1.79 → 2.62;
+    - B010 vs B002: 2.35 → 3.35;
+    - B010 vs B011: 2.24 → 3.58;
+    - B013 vs B010: 2.58 → 3.42;
+    - B011 vs B001: 2.40 → 3.32.
+  - C002 vs C001 widens +1.55 (3.64 → 5.19), more than the students, as predicted.
+  - **Learned:**
+    - Seed noise per run is about 1 pt, not the 0.4–0.8 pt the 3-seed sds suggested; 3-value sds are themselves very noisy.
+    - Every past 3v3 decision had a CI about 40–60% too narrow. None would have flipped, but the B010 "most promising lead" (P = 0.82 → 0.72) was weaker than recorded.
+    - This also undercuts D002's premise that seeds are cheap noise; see the D002 revision.
+
+### D005_budgets – shorter time budgets where models peak early (written 2026-11-06; deferred)
+- **Change:** FR teacher `--TIME_BUDGET_MIN` 10 → 5; MFCC student 15 → 7.
+- **Observed:**
+  - The FR teacher runs 53–78 epochs, with train UR 1.000, its best epoch at 5–39, and dev dropping 10–20 pt after the peak.
+  - MFCC runs 62–64 epochs, with train UR 1.0 and its best epoch at 15–35.
+  - Caveat: WavLM FR's best epochs (20–34 of 57) lie beyond 5 min of the *old* schedule. A shorter budget compresses the whole LR schedule, so the best epoch should move earlier, but that is untested.
+- **Prediction:**
+  - FR teacher 3-seed dev mean within noise of A004 (0.847). Only a loss of ≥ ~8 pt is detectable with 84 clips.
+  - MFCC FT 3-seed mean within ±2 pt of C001 (0.547).
+  - Savings: about 5 / 8 GPU-min per job.
+- **Falsified if:** rigor shows a significant loss for either.
+- **Evidence:** our own curves only; no paper searched, since this is a compute setting, not a modelling claim.
+- **Status: deferred.** Phases A and C are closed and no FR-teacher or MFCC run is planned. Apply it, with its 3-seed check, the next time either reopens: a stronger EN teacher would reopen phase A, and MFCC idea (c) would reopen C.
+
 ## Needs human

@@ -42,3 +42,28 @@ def test_per_language_metrics():
     assert m["UR_fr"] == 0.25
     assert abs(m["UR_lang_mean"] - 0.625) < 1e-9
     assert m["n_en"] == 4 and m["n_fr"] == 4
+    # macro-F1: perfect on EN; on FR only class 1 is ever predicted (precision 1/4, recall 1) → F1 0.4 / 4
+    assert m["F1_en"] == 1.0 and abs(m["F1_fr"] - 0.1) < 1e-9
+    assert "ECE" not in m                                   # calibration only when probabilities are given
+
+
+def test_calibration_metrics():
+    from mtkd4ser.utils import calibration_metrics
+    y = [0, 0, 1, 1]
+    perfect = np.eye(4)[y]
+    m = calibration_metrics(y, perfect)
+    assert m["ECE"] == 0.0 and m["Brier"] == 0.0 and m["NLL"] < 1e-9 and m["conf"] == 1.0
+    # always 90% sure, right half the time → overconfident by 0.4
+    p = np.full((4, 4), 0.1 / 3)
+    p[[0, 1, 2, 3], [0, 0, 0, 0]] = 0.9
+    m = calibration_metrics(y, p)
+    assert abs(m["ECE"] - 0.4) < 1e-9 and abs(m["conf"] - 0.9) < 1e-9
+    assert abs(m["NLL"] - (-np.log(0.9) - np.log(0.1 / 3)) / 2) < 1e-9
+
+
+def test_metrics_with_probs_per_language():
+    y_true, langs = [0, 1, 0, 1], [0, 0, 2, 2]
+    probs = np.array([[0.7, 0.1, 0.1, 0.1], [0.1, 0.7, 0.1, 0.1], [0.97, 0.01, 0.01, 0.01], [0.97, 0.01, 0.01, 0.01]])
+    m = compute_metrics(y_true, probs.argmax(1), langs, probs)
+    assert abs(m["ECE_en"] - 0.3) < 1e-9 and abs(m["conf_fr"] - 0.97) < 1e-9
+    assert m["ECE_fr"] > m["ECE_en"] and {"NLL", "Brier", "ECE", "conf", "F1"} <= set(m)

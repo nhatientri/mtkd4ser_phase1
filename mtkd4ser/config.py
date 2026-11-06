@@ -55,6 +55,9 @@ class Config:
     # clip soft labels from the teacher that never saw its speaker
     OOF_K: int = 0                          # >0 (FT teacher run) = split train speakers into K groups ...
     OOF_FOLD: int = 0                       # ... and train without group OOF_FOLD (1..K)
+    # 1 = before training, also run the teachers once over dev and save their per-clip probabilities and
+    # soft-label stats in the results JSON (teacher_diag.dev). Diagnostics only; training is unchanged.
+    TEACHER_DEV_DIAG: int = 0
 
     # ---- checkpoints / IO
     SAVE_DIR: str = "./checkpoints"         # ark.py passes its own on Kaggle
@@ -76,7 +79,7 @@ CHOICES = {
     "ROUTING": ["language", "uniform", "cosine", "confidence"],
     "SELECT_METRIC": ["auto", "UR", "UR_lang_mean", "WR"],
     "TRAINING": [0, 1], "AMP": [0, 1], "SKIP_TEST": [0, 1], "BALANCE_LANG": [0, 1], "RESUME": [0, 1],
-    "SAVE_ALL_EPOCHS": [0, 1],
+    "SAVE_ALL_EPOCHS": [0, 1], "TEACHER_DEV_DIAG": [0, 1],
 }
 
 

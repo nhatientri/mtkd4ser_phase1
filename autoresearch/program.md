@@ -5,7 +5,7 @@ This is the standing protocol for an agent (Claude Code) that improves the MTKD4
 ## Setup (once per session)
 
 1. Read `CLAUDE.md`, `changes/CHANGE5.md`, `changes/CHANGE8.md`, this file, `autoresearch/notes.md` and the last ~30 rows of `autoresearch/results.tsv`.
-2. Work on the branch `autoresearch/<phase>-<date>`, created from `feat/kaggle-autoresearch` (or from the previous autoresearch branch, to continue). Never push autoresearch branches unless the user asks.
+2. Work on the branch `autoresearch/<phase>-<date>`, created from the branch with the newest code: the latest `autoresearch/*` branch, currently `autoresearch/D-20261106` (CHANGE14). Check `git log --all --oneline -5` if unsure; branching from an older one silently drops later changes. Never push autoresearch branches unless the user asks.
 3. Run `python autoresearch/kaggle/ark.py quota`. If 7-day usage is **≥ 1740 GPU-min (29 h)**, don't submit anything. Schedule a wakeup in an hour and check again.
 4. Run `python autoresearch/kaggle/ark.py status`. A kernel may still be running from a previous session. If one is, fetch it first.
 
@@ -13,7 +13,7 @@ This is the standing protocol for an agent (Claude Code) that improves the MTKD4
 
 **Fixed – never edit:**
 - the data, splits and labels: `mtkd4ser/data.py`, `data_prep/`, `mtkd4ser/constants.py`
-- the metric and evaluation: `utils.compute_metrics`, `Trainer.evaluate`, `Trainer.test`, `Trainer.dev_results`
+- the metric and evaluation: `utils.compute_metrics`, `utils.calibration_metrics`, `Trainer.evaluate`, `Trainer.test`, `Trainer.dev_results`, `teachers.teacher_diagnostics`
 - `mtkd4ser/checkpoints.py`
 - `tests/`
 - `autoresearch/kaggle/`, `autoresearch/rigor.py` and this file
@@ -65,11 +65,18 @@ There are two jobs: `@@EN` (IEMOCAP session 1, 30 min) and `@@FR` (CaFE fold 1, 
 - **Student size:** stay with students ≤ 30 M params, e.g. DistilHuBERT, or wav2vec2-base with `--NUM_LAYERS` 2–6. A bigger student is a different research question.
 - `MAX_DURATION` and the teacher checkpoints are fixed for the whole phase.
 
+### Phase D – diagnostics and protocol (CHANGE14, 2026-11-06)
+
+- **D001** (teacher soft-label quality and student–teacher agreement) runs on the D002 baseline kernels. Analyse with `python autoresearch/kd_diag.py --teachers <MTKD jsons with teacher_diag> --students <FT/MTKD jsons>`.
+- **D002** replaces fold-1 seeds with folds for phase-B decisions, and **D004** makes rigor hierarchical (see Decide).
+- **D003**: kernels with two GPUs run two jobs at a time. Before comparing parallel with sequential runs, check that `avg_epoch_train_sec` didn't rise more than 10%: under a time budget, slower epochs mean less training.
+- **D005** (deferred): when phase A or the MFCC student reopens, try the FR teacher at 5 min instead of 10, and MFCC at 7 min instead of 15. Both peak long before their budget ends.
+
 ## The experiment loop
 
 Repeat until the user interrupts, quota runs out, or the phase's stop rule triggers.
 
-1. **Pick one idea.** Read `notes.md` and the diagnosis of the last run. Write the hypothesis in `notes.md` before running: what you change, why, and what result you expect.
+1. **Pick one idea.** Read `notes.md` and the diagnosis of the last run. Write the hypothesis in `notes.md` before running, following `.claude/skills/hypothesis-first/SKILL.md`: the observation (run ids), the mechanism, the predicted size and a secondary signal, what would falsify it, whether it is detectable above the noise (below), and evidence from papers you actually searched. Ideas without evidence still run, labelled *exploratory*.
 2. **Edit** the recipe file and/or the editable code. Make one idea per experiment.
 3. **Pre-flight (local, CPU):** run `python -m pytest -q tests/test_smoke.py tests/test_ark.py`. If they fail, fix the code. Never submit code that fails these tests.
 4. **Commit** with a message like `exp: <short idea>`.
@@ -86,12 +93,11 @@ Repeat until the user interrupts, quota runs out, or the phase's stop rule trigg
    - **Confusion matrix:** which classes are mixed up?
    - **Phase B:** compare UR_en and UR_fr. Did one language pay for the other?
 9. **Decide:**
-   - **Rough screen:** a single seed against the current best's 3-seed mean. If the gain is < 1.0 pt (EN, or `UR_lang_mean`) or < 2.0 pt (FR alone, since dev has 84 clips), discard.
-   - **Confirm:** if the screen passes, run 2 more seeds (`--extra "--SEED 43"`, `"--SEED 44"`). Then run
-     ```
-     python autoresearch/rigor.py --base <current best 3 jsons> --cand <candidate 3 jsons>
-     ```
-     **KEEP** only if rigor says KEEP.
+   - **Phase A (teachers, one language at a time):** unchanged. Screen with a single seed against the current best's 3-seed mean: discard if the gain is < 1.0 pt (EN) or < 2.0 pt (FR, since dev has 84 clips). If it passes, run 2 more seeds and keep only if `rigor.py --base <3 jsons> --cand <3 jsons>` says KEEP. rigor now also resamples seeds (CHANGE14), so its CIs are wider than in the A/B logs.
+   - **Phase B and later (students), D002:** decide on **folds, not seeds**. The gain varies about 3× more between dev speakers than between seeds, so a fold-1 result describes 3 people.
+     - **Screen:** `python autoresearch/kaggle/crossfold.py screen <run> --recipe autoresearch/recipe_B.args --folds 1 2 3` (1 seed × 3 folds = 3 jobs, the same cost as 3 seeds). Compare it with the 3-fold baseline of the same paradigm (`D002_FT3f` / `D002_MTKD3f`, notes.md): `rigor.py --base <3 baseline jsons> --cand <3 candidate jsons>`. Discard if P(gain>0) < 0.8.
+     - **Confirm:** run folds 4 and 5 for the candidate and, if not done yet, for the baseline (`--folds 4 5`). **KEEP** only if rigor over all 5 folds says KEEP.
+     - Expect honest CIs of about ±3 pt with 3 folds and about ±2.5 pt with 5. Gains smaller than that, or gains that only appear on some folds, can't be confirmed with these datasets. Prefer ideas with a plausible effect of several points.
    - **Simplicity:** if results are equal within noise, keep the simpler code. Deleting code without losing accuracy counts as a win.
    - **Discard:** update `notes.md` first, then save it, reset and restore it:
      ```

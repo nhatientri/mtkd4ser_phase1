@@ -21,11 +21,11 @@ from tqdm import tqdm
 
 from .checkpoints import checkpoint_config
 from .config import Config
-from .constants import LANG_IDS, NUM_CLASSES
+from .constants import LANG_ID_TO_KEY, LANG_IDS, NUM_CLASSES
 from .data import speaker_folds
 from .models import load_teacher
 from .runtime import autocast, sync
-from .utils import as_torch_dataset, collate_fn
+from .utils import as_torch_dataset, calibration_metrics, collate_fn
 
 
 # ---------------------------------------------------------------------------
@@ -107,6 +107,14 @@ def _cache_path(cfg: Config, parts: list[str], prefix: str = "") -> str:
     return os.path.join(cache_dir, f"{prefix}{hashlib.sha1('|'.join(parts).encode()).hexdigest()[:16]}.pt")
 
 
+def _save_cache(logits: torch.Tensor, path: str):
+    """Write to a temporary file, then rename: two runs sharing a cache (e.g. two seeds started side by
+    side on two GPUs) can never read a half-written file."""
+    tmp = f"{path}.tmp{os.getpid()}"
+    torch.save(logits, tmp)
+    os.replace(tmp, path)
+
+
 @torch.no_grad()
 def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> tuple[torch.Tensor, float]:
     """
@@ -128,7 +136,7 @@ def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> t
         torch.cuda.empty_cache()
     sync(device)
     secs = time.time() - t0
-    torch.save(logits, cache_path)
+    _save_cache(logits, cache_path)
 
     # Diagnostic: teachers usually saw these exact clips during their own training, so they
     # tend to be near-certain here – which limits how much "dark knowledge" they transfer.
@@ -136,8 +144,8 @@ def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> t
     labels[torch.as_tensor(np.asarray(dataset["idx"]))] = torch.as_tensor(np.asarray(dataset["label"]))
     probs = logits.softmax(-1)
     acc = (probs.argmax(-1) == labels).float().mean().item()
-    print(f"[teacher] {os.path.basename(teacher_ckpt)}: train-set acc={acc:.3f}, "
-          f"mean max-prob={probs.max(-1).values.mean().item():.3f}  ({secs:.0f}s, cached to {cache_path})")
+    print(f"[teacher] {os.path.basename(teacher_ckpt)}: acc={acc:.3f}, mean max-prob="
+          f"{probs.max(-1).values.mean().item():.3f} on {len(dataset)} clips  ({secs:.0f}s, cached to {cache_path})")
     return logits, secs
 
 
@@ -188,7 +196,7 @@ def compute_oof_teacher_logits(teacher_ckpts: list[str], dataset, device, cfg: C
     if torch.isnan(logits).any():
         raise RuntimeError("out-of-fold logits missing for some rows")
     secs = time.time() - t0
-    torch.save(logits, cache_path)
+    _save_cache(logits, cache_path)
 
     labels = torch.as_tensor(np.asarray(dataset["label"]))[own]
     probs = logits[own].softmax(-1)
@@ -199,13 +207,65 @@ def compute_oof_teacher_logits(teacher_ckpts: list[str], dataset, device, cfg: C
 
 
 def stack_teacher_logits(t_ckpts: dict[str, list[str]], dataset, device, cfg: Config) -> tuple[torch.Tensor, float]:
-    """Cached train-set logits of every teacher in t_ckpts order, stacked to (N, K, C); returns (logits, seconds)."""
+    """
+    Cached logits of every teacher in t_ckpts order, stacked to (N, K, C); returns (logits, seconds).
+    Runs under a forked RNG: building a teacher (random head init before load_state_dict) and its
+    DataLoader draw from the global generator, so without the fork a cache miss, an extra dev pass
+    (--TEACHER_DEV_DIAG) or two jobs racing for one cache would change the student's initialisation.
+    """
     per_teacher, cache_sec = [], 0.0
-    for key, paths in t_ckpts.items():
-        if len(paths) == 1:
-            logits, secs = compute_teacher_logits(paths[0], dataset, device, cfg)
-        else:
-            logits, secs = compute_oof_teacher_logits(paths, dataset, device, cfg, LANG_IDS.get(key))
-        per_teacher.append(logits)
-        cache_sec += secs
+    cuda = list(range(torch.cuda.device_count())) if torch.cuda.is_available() else []
+    with torch.random.fork_rng(devices=cuda):
+        for key, paths in t_ckpts.items():
+            if len(paths) == 1:
+                logits, secs = compute_teacher_logits(paths[0], dataset, device, cfg)
+            else:
+                logits, secs = compute_oof_teacher_logits(paths, dataset, device, cfg, LANG_IDS.get(key))
+            per_teacher.append(logits)
+            cache_sec += secs
     return torch.stack(per_teacher, dim=1), cache_sec
+
+
+# ---------------------------------------------------------------------------
+# Soft-label diagnostics (CHANGE14)
+# ---------------------------------------------------------------------------
+
+def teacher_diagnostics(teacher_logits: torch.Tensor, keys: list[str], dataset, temperature: float,
+                        with_probs: bool = False) -> dict:
+    """
+    How informative and how well calibrated each teacher's soft labels are, per teacher and per
+    language of the clips (teacher_logits is (N, K, C), indexed by the dataset's `idx` column):
+      agree       share of clips whose top teacher class is the hard label
+      p_true      mean teacher probability of the hard label (T = 1)
+      offlabel_T  mean 1 − p_T(hard label) at the KD temperature: the part of the KD target the
+                  hard label does not already give. Near 0 = a teacher that memorised these clips
+                  adds little beyond the labels.
+      NLL / Brier / ECE / conf   calibration at T = 1 (utils.calibration_metrics)
+    with_probs adds each teacher's T = 1 probabilities in dataset row order, so per-clip analyses
+    (student–teacher agreement) can be done offline.
+    """
+    idx = torch.as_tensor(np.asarray(dataset["idx"]), dtype=torch.long)
+    labels = np.asarray(dataset["label"], dtype=np.int64)
+    langs = np.asarray(dataset["language_id"])
+    rows = np.arange(len(labels))
+    out: dict = {"temperature": float(temperature)}
+    for k, key in enumerate(keys):
+        z = teacher_logits[idx, k].float()
+        p1, p_t = z.softmax(-1).numpy(), (z / temperature).softmax(-1).numpy()
+        stats: dict = {}
+        for lid in sorted(set(langs.tolist())):
+            sel = langs == lid
+            t = labels[sel]
+            off = 1.0 - p_t[sel][rows[: len(t)], t]
+            stats[LANG_ID_TO_KEY.get(lid, str(lid))] = {
+                "n": int(sel.sum()),
+                "agree": float((p1[sel].argmax(1) == t).mean()),
+                "p_true": float(p1[sel][rows[: len(t)], t].mean()),
+                "offlabel_T": float(off.mean()),
+                "offlabel_T_sd": float(off.std(ddof=1)) if len(off) > 1 else 0.0,   # for a CI of the mean
+                **calibration_metrics(t, p1[sel]),
+            }
+        if with_probs:
+            stats["probs"] = np.round(p1, 4).tolist()
+        out[key] = stats
+    return out

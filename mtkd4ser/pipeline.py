@@ -41,7 +41,7 @@ from .utils import LOADER_COLUMNS  # noqa: F401  (moved to utils.py in CHANGE11)
 class Trainer:
     def __init__(self, cfg: Config, model: SERModel, splits: dict, device,
                  teacher_logits: torch.Tensor | None = None, router: Router | None = None,
-                 teacher_cache_sec: float = 0.0):
+                 teacher_cache_sec: float = 0.0, teacher_diag: dict | None = None):
         self.cfg = cfg
         self.model = model
         self.device = device
@@ -50,6 +50,7 @@ class Trainer:
         self.teacher_logits = teacher_logits.to(device) if teacher_logits is not None else None  # (N,K,C)
         self.router = router
         self.teacher_cache_sec = teacher_cache_sec
+        self.teacher_diag = teacher_diag    # teachers.teacher_diagnostics output, saved in the results JSON
 
         g = torch.Generator()
         g.manual_seed(cfg.SEED)
@@ -183,7 +184,7 @@ class Trainer:
     def evaluate(self, loader, desc="eval") -> dict:
         """Student only – teachers are never run at evaluation time."""
         self.model.eval()
-        y_true, y_pred, langs, loss_sum = [], [], [], 0.0
+        y_true, y_pred, langs, probs, loss_sum = [], [], [], [], 0.0
         for batch in tqdm(loader, desc=desc):
             x, m, y, lid = self._batch_to(batch)
             with autocast(self.device, self.cfg.AMP):
@@ -193,9 +194,11 @@ class Trainer:
             y_true += y.tolist()
             y_pred += logits.argmax(-1).tolist()
             langs += lid.tolist()
-        out = compute_metrics(y_true, y_pred, langs)
+            probs.append(logits.softmax(-1).cpu())
+        probs = torch.cat(probs).numpy() if probs else np.zeros((0, NUM_CLASSES), dtype=np.float32)
+        out = compute_metrics(y_true, y_pred, langs, probs)
         out["loss"] = loss_sum / max(len(loader), 1)
-        out["_y_true"], out["_y_pred"], out["_langs"] = y_true, y_pred, langs
+        out["_y_true"], out["_y_pred"], out["_langs"], out["_probs"] = y_true, y_pred, langs, probs
         return out
 
     # ------------------------------------------------------------------ checkpoints
@@ -302,6 +305,8 @@ class Trainer:
         else:
             print(f"[warn] no best checkpoint at {self.best_path}; testing the current weights.")
         extra = {"best_dev_select": best, "best_epoch": best_epoch, "efficiency": efficiency, "history": history}
+        if self.teacher_diag is not None:
+            extra["teacher_diag"] = self.teacher_diag
         if cfg.SKIP_TEST:
             self.dev_results(extra)
         else:
@@ -331,13 +336,15 @@ class Trainer:
         """
         va = self.evaluate(self.dev_loader, "Dev (best)")
         print(f"\n=== DEV (best checkpoint)  {self.name} ===")
-        print(f"{self.select_key}={va[self.select_key]:.4f}  UR={va['UR']:.4f}  WR={va['WR']:.4f}  (n={va['n']})")
+        print(f"{self.select_key}={va[self.select_key]:.4f}  UR={va['UR']:.4f}  WR={va['WR']:.4f}  "
+              f"F1={va['F1']:.4f}  ECE={va['ECE']:.4f}  (n={va['n']})")
         print_confusion(np.asarray(va["_y_true"]), np.asarray(va["_y_pred"]), LABELS, "Dev, all languages")
         results = {
             **self._results_header(),
             "dev": {k: v for k, v in va.items() if not k.startswith("_")},
             "dev_confusion": confusion_matrix(va["_y_true"], va["_y_pred"], labels=list(range(NUM_CLASSES))).tolist(),
-            "dev_predictions": {"y_true": va["_y_true"], "y_pred": va["_y_pred"], "language_id": va["_langs"]},
+            "dev_predictions": {"y_true": va["_y_true"], "y_pred": va["_y_pred"], "language_id": va["_langs"],
+                                "probs": np.round(va["_probs"], 4).tolist()},
             **extra,
         }
         self._write_results(results)
@@ -354,7 +361,8 @@ class Trainer:
         test_secs = time.time() - t0
 
         print(f"\n=== TEST  {self.name} ===")
-        print(f"UR={te['UR']:.4f}  WR={te['WR']:.4f}  acc={te['acc']:.4f}  loss={te['loss']:.4f}  (n={te['n']})")
+        print(f"UR={te['UR']:.4f}  WR={te['WR']:.4f}  acc={te['acc']:.4f}  F1={te['F1']:.4f}  ECE={te['ECE']:.4f}  "
+              f"loss={te['loss']:.4f}  (n={te['n']})")
         y_true, y_pred, langs = map(np.asarray, (te["_y_true"], te["_y_pred"], te["_langs"]))
         print_confusion(y_true, y_pred, LABELS, "All languages")
         lang_ids = sorted(set(langs.tolist()))

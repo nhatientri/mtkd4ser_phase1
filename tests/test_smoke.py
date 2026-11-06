@@ -128,10 +128,22 @@ def test_pipeline_end_to_end(env):
     r = subprocess.run(cmd, env=env["env"], cwd=PROJECT, capture_output=True, text=True)
     assert r.returncode != 0 and "was trained with CAFE_FOLD=1" in r.stderr, r.stderr[-3000:]
 
-    # second run reuses the teacher cache
+    # second run reuses the teacher cache; CHANGE14 teacher diagnostics on train (always) and dev (flag)
     out = _run(env, "--PARADIGM", "MTKD", "--LINGUALITY", "Multilingual", "--ROUTING", "language",
-               "--NUM_LAYERS", "1", "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SEED", "7")
+               "--NUM_LAYERS", "1", "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SEED", "7",
+               "--TEACHER_DEV_DIAG", "1", "--SKIP_TEST", "1")
     assert "using cached logits" in out
+    r = _results(env, f"MTKD_language_Multilingual_ENFR_S1F1_{tag}-L1_seed7")
+    diag = r["teacher_diag"]
+    assert {"en", "fr"} <= set(diag["train"]["en"]) and 0.0 <= diag["train"]["fr"]["fr"]["offlabel_T"] <= 1.0
+    assert len(diag["dev"]["en"]["probs"]) == r["dev"]["n"] == len(r["dev_predictions"]["probs"])
+    assert {"F1", "ECE", "NLL", "Brier", "ECE_fr"} <= set(r["dev"])
+    # the dev teacher pass (a cache miss above) must not change training: same seed without it → same student
+    _run(env, "--PARADIGM", "MTKD", "--LINGUALITY", "Multilingual", "--ROUTING", "language", "--NUM_LAYERS", "1",
+         "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SEED", "7", "--SKIP_TEST", "1", "--RUN_NAME", "nodiag_run")
+    plain = _results(env, "nodiag_run")
+    assert "dev" not in plain["teacher_diag"]
+    assert plain["dev_predictions"]["probs"] == r["dev_predictions"]["probs"]
 
     # evaluation only (architecture rebuilt from the checkpoint's model_config)
     student = os.path.join(env["save"], f"MTKD_language_Multilingual_ENFR_S1F1_{tag}-L1_seed42.pth")

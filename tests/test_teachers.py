@@ -2,6 +2,7 @@
 
 import os
 
+import numpy as np
 import torch
 
 from mtkd4ser import teachers
@@ -49,3 +50,30 @@ def test_stack_teacher_logits_order_and_oof_routing(monkeypatch):
 
 def test_no_teachers_for_fine_tuning():
     assert teachers.teacher_checkpoints(Config(PARADIGM="FT")) == {}
+
+
+def test_cache_write_is_atomic(tmp_path):
+    path = str(tmp_path / "c.pt")
+    teachers._save_cache(torch.arange(8.0).view(2, 4), path)
+    assert torch.equal(torch.load(path), torch.arange(8.0).view(2, 4))
+    assert os.listdir(tmp_path) == ["c.pt"]                           # no temporary file left behind
+
+
+def test_teacher_diagnostics_memorised_vs_soft():
+    """A teacher with huge margins on the label (memorised its clips) leaves almost no off-label mass."""
+    from datasets import Dataset
+    labels = [0, 1, 2, 3, 0, 1]
+    langs = [LANG_IDS["en"]] * 4 + [LANG_IDS["fr"]] * 2
+    ds = Dataset.from_dict({"label": labels, "language_id": langs, "idx": [5, 4, 3, 2, 1, 0]})   # rows ≠ idx order
+    logits = torch.zeros(6, 2, NUM_CLASSES)
+    for row, (y, i) in enumerate(zip(labels, ds["idx"])):
+        logits[i, 0, y] = 30.0      # teacher 0: memorised (margin 30 → still near one-hot at T=5)
+        logits[i, 1, y] = 2.0       # teacher 1: soft
+    d = teachers.teacher_diagnostics(logits, ["en", "fr"], ds, temperature=5.0, with_probs=True)
+    hard, soft = d["en"]["en"], d["fr"]["en"]
+    assert hard["agree"] == soft["agree"] == 1.0 and hard["n"] == 4 and d["en"]["fr"]["n"] == 2
+    assert hard["offlabel_T"] < 0.05 < 0.5 < soft["offlabel_T"]
+    # soft teacher: always right but only e²/(e²+3) = 0.711 sure → underconfident by 0.289
+    assert hard["conf"] > 0.99 and abs(soft["ECE"] - (1 - np.exp(2) / (np.exp(2) + 3))) < 1e-6
+    assert len(d["en"]["probs"]) == 6 and abs(sum(d["en"]["probs"][0]) - 1) < 1e-3
+    assert d["temperature"] == 5.0

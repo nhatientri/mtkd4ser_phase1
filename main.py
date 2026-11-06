@@ -35,7 +35,7 @@ from mtkd4ser.distill import make_router
 from mtkd4ser.models import build_model, load_model_from_checkpoint
 from mtkd4ser.pipeline import Trainer
 from mtkd4ser.runtime import pick_device, set_seed
-from mtkd4ser.teachers import stack_teacher_logits, teacher_checkpoints
+from mtkd4ser.teachers import stack_teacher_logits, teacher_checkpoints, teacher_diagnostics
 
 # Silence only known-noisy third-party warnings (not everything)
 warnings.filterwarnings("ignore", category=FutureWarning, module="transformers")
@@ -53,6 +53,10 @@ def main():
 
     # teachers are resolved and fold-checked before any audio is decoded, so mistakes fail fast
     t_ckpts = teacher_checkpoints(cfg) if cfg.TRAINING else {}
+    if cfg.TEACHER_DEV_DIAG and any(len(p) > 1 for p in t_ckpts.values()):
+        # out-of-fold teachers are split by train speaker; dev has 1–2 speakers, so there is no
+        # single teacher per dev clip to report on
+        raise ValueError("--TEACHER_DEV_DIAG 1 does not support out-of-fold teacher lists")
 
     # ------------------------------------------------------------------ data
     raw = load_task_dataset(cfg.LINGUALITY, cfg.LANGUAGE, cfg.SESSION, cfg.CAFE_FOLD, hf_repo)
@@ -70,16 +74,21 @@ def main():
         return
 
     # ------------------------------------------------------------------ teachers → cached logits
-    teacher_logits, router, cache_sec = None, None, 0.0
+    teacher_logits, router, cache_sec, diag = None, None, 0.0, None
     if t_ckpts:
         teacher_logits, cache_sec = stack_teacher_logits(t_ckpts, splits["train"], device, cfg)   # (N, K, C)
         langs = list(t_ckpts.keys())
         mode = cfg.ROUTING if cfg.PARADIGM == "MTKD" else "uniform"           # KD = 1 teacher
         router = make_router(mode, langs, cfg.COSINE_TAU, cfg.CONF_TAU)
+        # soft-label stats of the exact targets the student is trained on (CHANGE14)
+        diag = {"train": teacher_diagnostics(teacher_logits, langs, splits["train"], cfg.TEMPERATURE)}
+        if cfg.TEACHER_DEV_DIAG:
+            dev_logits, _ = stack_teacher_logits(t_ckpts, splits["dev"], device, cfg)
+            diag["dev"] = teacher_diagnostics(dev_logits, langs, splits["dev"], cfg.TEMPERATURE, with_probs=True)
 
     # ------------------------------------------------------------------ student / model
     model = build_model(cfg.BACKBONE, cfg.NUM_LAYERS or None, device)
-    Trainer(cfg, model, splits, device, teacher_logits, router, cache_sec).fit()
+    Trainer(cfg, model, splits, device, teacher_logits, router, cache_sec, teacher_diag=diag).fit()
 
 
 if __name__ == "__main__":
