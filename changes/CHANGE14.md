@@ -83,3 +83,7 @@ This is an offline analysis of the saved JSONs (D001):
 ## 7. `--KD_TEACHERS` (B014)
 
 `--KD_TEACHERS en` distils from the listed teachers only (comma list of teacher keys; empty = all, the default). The dropped teachers get router weight 0, and each clip's loss becomes (1 − λ·Σ_k w_k)·CE + λ·KD (`distill.kd_objective`). With language routing, FR clips then get plain CE, exactly as in FT, and EN clips are unchanged from MTKD. Without the flag the loss is the standard (1 − λ)·CE + λ·KD, bit-identical to before (`tests/test_distill.py`).
+
+## 8. `--KD_GATE label` (B015)
+
+`--KD_GATE label` (default `none`) gives a (clip, teacher) pair KD weight 0 when the teacher's top-1 class is not the clip's label, using the same per-clip objective as `--KD_TEACHERS` with a (B, K) mask instead of a (K,) one. A clip whose routed teacher is wrong is trained with plain CE; the rest are unchanged from MTKD. It combines with `--KD_TEACHERS` (the masks multiply). `none` leaves training bit-identical to before. Tests: `tests/test_distill.py` (the mask) and `tests/test_smoke.py` (a gated run).

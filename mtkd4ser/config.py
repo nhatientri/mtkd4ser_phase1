@@ -61,6 +61,9 @@ class Config:
     # comma list of teacher keys to distil from (e.g. "en"); empty = all. Clips whose routed teachers are all
     # dropped get plain CE, as in FT (B014).
     KD_TEACHERS: str = ""
+    # none | label: "label" drops the KD term of a (clip, teacher) pair whose teacher top-1 is not the clip's
+    # label; a clip left without a teacher gets plain CE, as with KD_TEACHERS (B015)
+    KD_GATE: str = "none"
 
     # ---- checkpoints / IO
     SAVE_DIR: str = "./checkpoints"         # ark.py passes its own on Kaggle
@@ -82,7 +85,7 @@ CHOICES = {
     "ROUTING": ["language", "uniform", "cosine", "confidence"],
     "SELECT_METRIC": ["auto", "UR", "UR_lang_mean", "WR"],
     "TRAINING": [0, 1], "AMP": [0, 1], "SKIP_TEST": [0, 1], "BALANCE_LANG": [0, 1], "RESUME": [0, 1],
-    "SAVE_ALL_EPOCHS": [0, 1], "TEACHER_DEV_DIAG": [0, 1],
+    "SAVE_ALL_EPOCHS": [0, 1], "TEACHER_DEV_DIAG": [0, 1], "KD_GATE": ["none", "label"],
 }
 
 

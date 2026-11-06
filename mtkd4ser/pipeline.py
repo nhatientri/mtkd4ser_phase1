@@ -148,9 +148,13 @@ class Trainer:
             if self.teacher_logits is not None:
                 t_logits = self.teacher_logits[batch["idx"].to(self.device)]          # (B,K,C)
                 w = self.router(s_logits.detach(), t_logits, lid)                     # (B,K)
+                keep = self.kd_keep                                                   # (K,) or None
+                if cfg.KD_GATE == "label":   # B015: no KD from a teacher whose top-1 is wrong on this clip
+                    gate = (t_logits.argmax(dim=-1) == y.unsqueeze(1)).float()        # (B,K)
+                    keep = gate if keep is None else gate * keep
                 loss, loss_ce, loss_kd = kd_objective(s_logits, y, t_logits, w, cfg.LAMBDA_KD,
-                                                      cfg.TEMPERATURE, self.kd_keep)
-                w_sum += (w if self.kd_keep is None else w * self.kd_keep).sum(0)
+                                                      cfg.TEMPERATURE, keep)
+                w_sum += (w if keep is None else w * keep).sum(0)
                 tot["loss_kd"] += loss_kd.item()
             else:
                 loss_ce = self.ce(s_logits, y)

@@ -148,6 +148,11 @@ def test_pipeline_end_to_end(env):
          "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SKIP_TEST", "1", "--KD_TEACHERS", "en",
          "--RUN_NAME", "kd_en_only")
     assert _results(env, "kd_en_only")["config"]["KD_TEACHERS"] == "en"
+    # label-gated KD (B015): runs and is recorded in the config
+    _run(env, "--PARADIGM", "MTKD", "--LINGUALITY", "Multilingual", "--ROUTING", "language", "--NUM_LAYERS", "1",
+         "--TEACHER_EN_CKPT", en, "--TEACHER_FR_CKPT", fr, "--SKIP_TEST", "1", "--KD_GATE", "label",
+         "--RUN_NAME", "kd_gate_label")
+    assert _results(env, "kd_gate_label")["config"]["KD_GATE"] == "label"
     assert plain["dev_predictions"]["probs"] == r["dev_predictions"]["probs"]
 
     # evaluation only (architecture rebuilt from the checkpoint's model_config)

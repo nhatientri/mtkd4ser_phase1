@@ -118,3 +118,21 @@ def test_kd_teachers_dropped_teacher_clips_get_plain_ce():
     s2 = s.clone().requires_grad_(True)
     (F.cross_entropy(s2, y, reduction="none")[2:].sum() / 4).backward()
     assert torch.allclose(s_.grad[2:], s2.grad[2:], atol=1e-6)
+
+
+def test_kd_gate_per_clip_mask_drops_wrong_teacher_only():
+    """--KD_GATE label: a (B,K) mask; a clip whose routed teacher's top-1 is wrong gets plain CE, others unchanged."""
+    from mtkd4ser.distill import distill_loss, kd_objective
+    torch.manual_seed(2)
+    s, y = torch.randn(4, 4), torch.tensor([0, 1, 2, 3])
+    t = torch.full((4, 2, 4), -3.0)
+    for i, c in enumerate([0, 1, 2, 0]):          # clip 3: both teachers say class 0, label is 3
+        t[i, :, c] = 3.0
+    w = torch.tensor([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]])
+    gate = (t.argmax(-1) == y.unsqueeze(1)).float()
+    assert gate[:3].sum(1).tolist() == [2.0, 2.0, 2.0] and gate[3].sum() == 0
+    loss, _, kd = kd_objective(s, y, t, w, 0.25, 5.0, keep=gate)
+    ce_i = F.cross_entropy(s, y, reduction="none")
+    kl = distill_loss(s[:3], t[:3], w[:3], 5.0) * 3 / 4
+    expected = ((0.75 * ce_i[:3]).sum() + ce_i[3]) / 4 + 0.25 * kl
+    assert torch.allclose(loss, expected, atol=1e-6) and torch.allclose(kd, kl, atol=1e-6)

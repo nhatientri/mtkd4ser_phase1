@@ -491,5 +491,56 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - **Prediction (H_weakFR):** across the 5 folds, the FR teacher's own-train confidence (`teacher_diag.train.fr.fr.conf`) is positively related to MTKD's FR Δ vs FT. Folds with an underconfident FR teacher (conf < 0.8) show FR Δ < 0, and KD-EN removes it. Folds with a confident FR teacher show no consistent FR Δ.
   - **Falsified if:** a confident FR teacher (conf ≥ 0.9) also shows FR Δ ≤ −5 pt, or KD-EN doesn't recover the folds that were hurt.
   - With 5 points this is descriptive (rank order), not a test.
+- **Outcome B014 (2026-11-06): partly held. Harm on S2F2 comes mostly from the FR KD term, but it doesn't fully recover.**
+  - S2F2 KD-EN vs MTKD: +2.85 / +2.54 pt by seed (mean +2.70; predicted +3 to +4). FR 0.760 / 0.688 vs MTKD 0.698 / 0.656 (+4.7; predicted +6 to +8).
+  - Falsifier not triggered: S2F2 KD-EN − FT = −1.3 / −0.9 (not ≥ 3 pt below FT).
+  - S1F1 +1.06, S3F3 −0.37 vs MTKD (within ±2, as predicted).
+  - Overall 3 folds × 2 seeds: vs MTKD +1.13, CI [−1.61, +3.88] (fixed folds [−1.09, +3.50]); vs FT −0.17, CI [−3.15, +2.72]. As predicted: ≈ FT, not significant.
+  - Secondary (EN agreement) not measured: B014 ran without `--TEACHER_DEV_DIAG`.
+- **Outcome B014b (folds 4–5, seed 42): H_weakFR partly held. Confidence is not the variable, label agreement is (post hoc).**
+
+  | Fold | FR teacher train conf | agree | off-label | FR Δ MTKD−FT | FR Δ KD-EN−MTKD |
+  | :-- | --: | --: | --: | --: | --: |
+  | 1 | 0.986 | 0.964 | 0.503 | −1.0 | +1.0 |
+  | 2 | 0.503 | 0.893 | 0.705 | **−7.3** | +4.7 |
+  | 3 | 0.721 | 0.985 | 0.664 | +2.6 | +0.5 |
+  | 4 | 0.974 | 0.982 | 0.534 | −1.0 | −3.1 |
+  | 5 | 0.993 | 1.000 | 0.471 | 0.0 | −4.2 |
+
+  - Folds 1–3: 2 seeds; folds 4–5: 1 seed.
+  - Falsifier not triggered: no confident FR teacher has FR Δ ≤ −5. KD-EN recovers the one hurt fold, but only partly.
+  - The prediction "conf < 0.8 ⇒ FR Δ < 0" **fails on S3F3**. Its teacher is as soft (conf 0.72) but right on 98.5% of its train clips, and MTKD's FR Δ there is +2.6. Only S2F2's teacher is soft **and** wrong (11% of train clips), and only S2F2 is hurt. That points at H_err (D001) rather than uniformity. Post hoc, one hurt fold: this is a hypothesis for B015, not a finding.
+  - On folds 4–5 (accurate teachers), dropping FR KD costs −2.05 / −1.90 pt UR_lang_mean (FR −3.1 / −4.2). The CI [−3.75, −0.20] has one seed per side, so it is clip-only and too narrow (D004). FT's FR seed swing on S3F3 was 9.4 pt.
+  - **5 folds (8 runs per arm):**
+    - MTKD vs FT −0.66, CI [−3.11, +1.54];
+    - KD-EN vs FT −0.77, CI [−2.66, +1.32];
+    - KD-EN vs MTKD −0.11, CI [−2.17, +2.09].
+  - **Learned:** MTKD = FT on 5 folds. The FR KD term looks slightly helpful with an accurate FR teacher and harmful with one that is wrong on its own train clips. Dropping it trades one for the other, so it nets ≈ 0. Next: keep FR KD where the teacher is right (B015).
+
+### B015_gate – KD only where the teacher's top-1 matches the label (written 2026-11-06, before the code)
+- **Change:** new flag `--KD_GATE label`. A (clip, teacher) pair whose teacher top-1 ≠ the clip's label gets KD weight 0, and the clip gets (1 − λ·Σ w·gate)·CE + λ·KD (same objective as `--KD_TEACHERS`, with a (B,K) mask). Everything else is recipe B.
+  - With language routing, only the routed teacher matters. The gate removes KD on 3.6% / 10.7% / 1.5% / 1.8% / 0% of FR train clips on folds 1–5 (1 − agree), and on 100 − EN agree % of EN clips.
+- **Observed:** B014/B014b above.
+  - Harm only on the fold whose FR teacher is wrong on 11% of its train clips (S2F2).
+  - Dropping FR KD everywhere recovers S2F2 partly (+4.7 FR) but costs 3–4 pt FR on the accurate-teacher folds 4–5 (1 seed).
+- **Mechanism (H_err):** a wrong teacher top-1 gives a KD target that puts most of its mass off the label. With λ = 0.25 at T = 5 this pulls the student toward the teacher's error on that clip. Gating removes exactly those targets and keeps the dark knowledge on the clips where the teacher is right.
+- **Prediction:**
+  - **S2F2:** ≥ KD-EN level, i.e. ≥ +2.5 pt vs MTKD with both seeds (FR ≥ +4).
+  - **Folds 4–5:** within ±1 of MTKD (the gate barely changes anything there), so ≥ +1.5 vs KD-EN.
+  - Overall 5-fold: ≥ MTKD and ≥ KD-EN by ~+0.5 to +1.5. Not detectable (CI ±2.1); the decisive part is the S2F2 + folds-4–5 pattern.
+  - **Competing hypothesis (H_uniform):** if the near-uniform targets on S2F2 (conf 0.50 even on correct clips) are the problem, the gate leaves S2F2 at the MTKD level.
+- **Falsified if:** S2F2 gains ≤ +1 pt vs MTKD with both seeds. That would mean the errors aren't what hurts, supporting H_uniform.
+- **Detectable?:**
+  - S2F2: the MTKD seed difference is 2.0 pt and KD-EN's 2.3. A +2.5 recovery with both seeds was visible in B014; a null (≤ +1) is distinguishable from it.
+  - Overall: not detectable. Seeds 42 + 43 on all 5 folds are needed for a 2 × 5 comparison. Lane 2 adds seed 43 on folds 4–5 for FT / MTKD / KD-EN, so every arm has 2 seeds × 5 folds.
+- **Evidence: analogous.**
+  - Wen, Lai & Qian 2019, *Preparing Lessons: Improve Knowledge Distillation with Better Supervision* (https://arxiv.org/abs/1911.07471). Teacher outputs are imperfect; their Knowledge/Logits Adjustment rectifies incorrect teacher predictions using the ground-truth label and improves KD.
+    - Setting: CIFAR-100, CINIC-10, Tiny ImageNet. Similarity: medium.
+    - Our gate is the cruder version: drop rather than repair.
+  - CA-MKD (Zhang et al. 2022, https://arxiv.org/abs/2201.00007) weights teachers per sample by their CE against the label. Gating is its hard 0/1 limit.
+- **Tried before:** no. The confidence router (B006) used teacher confidence without labels. OOF teachers (B013) made teachers *more* wrong on train.
+- **Cost:**
+  - Lane 1: 8 jobs (gate F1–F5 s42 + F1–F3 s43), ≈ 95 GPU-min.
+  - Lane 2: 8 jobs (FT / MTKD / KD-EN / gate on F4–F5 s43), ≈ 95 GPU-min.
 
 ## Needs human
