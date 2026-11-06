@@ -417,4 +417,28 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - Stage 2: 3 locked teachers (2 GPUs, ≈ 200) + MTKD screen (≈ 55).
   - Total ≈ 7–8 GPU-h of the ~30 h/week; about 3.3 h used this week.
 
+- **Outcome (2026-11-06, commit 28f492f, 199 GPU-min): stage 1 FAILED → DISCARD, stage 2 cancelled.**
+  - Seeds 42/43/44: 0.760 / 0.745 / 0.753 = **0.753** vs A001 0.780. rigor (seeds resampled): **−2.69 pt, CI [−6.08, +0.77], P(gain>0) = 0.06**. The prediction was +3 to +7.
+  - Not budget-bound: best epochs 5/6/3 of 11, at 491 s/epoch and 12.9 GB peak (no OOM).
+  - All seeds peak early and then flatten or decline while train UR stays ≤ 0.89. Seed 42 falls from 0.760 to 0.64–0.65.
+  - Seed-42 confusion: neutral → happiness 37/135, sadness → happiness 23/113, so happiness is over-predicted.
+  - D003 note: parallel s43/s44 ran at the same 491 s/epoch as s42 alone. A GPU-bound model loses nothing to sharing a kernel, unlike DistilHuBERT (+10%).
+  - **Learned:** this is the second WavLM result (after A003 base+) where the SUPERB frozen-model ranking does not carry over to full fine-tuning under our recipe. The early peak with only moderate train fit points at the fine-tuning recipe, not at capacity. See A010.
+
+### A010_wavlmLargeLR – WavLM Large EN teacher with LR 1e-5 (written 2026-11-06, before the run)
+- **Change:** A009's recipe with LEARNING_RATE 3e-5 → **1e-5**. Nothing else changes.
+- **Observed:** in A009, all 3 seeds peak at epochs 3–6 of 11 and then degrade (s42: 0.760 → 0.65) with train UR only 0.87–0.89. That is the signature of features being damaged early rather than of memorisation. The LR at the peak is still ≈1.8e-5 (with linear decay).
+- **Mechanism:** with a randomly initialised head, large updates to a 317M pretrained encoder distort features that generalise to new speakers. A smaller LR keeps more of them while the head catches up.
+- **Prediction:**
+  - Dev UR 3-seed mean **0.775–0.81**, i.e. −0.5 to +3 vs A001, and **+2 to +6 vs A009**.
+  - Secondary: the best epoch moves later (≥ 7 of 11), and the last-epoch dev stays within 2 pt of the best (no decline).
+- **Falsified if:** the mean ≤ 0.760 (no better than A009), or the curves still peak early and decline.
+- **Detectable?:** vs A009, a +2–6 pt effect against a seed-resampled 3v3 CI of about ±3.4 (A009 vs A001) is detectable at the upper half only. Beating A001 by ≥ 3 (the bar for stage 2) would be detectable.
+- **Evidence: analogous.** Kumar et al. 2022, *Fine-Tuning can Distort Pretrained Features and Underperform Out-of-Distribution*, ICLR (https://arxiv.org/abs/2202.10054).
+  - With strong pretrained features and a large shift, full fine-tuning with a fresh head distorts the features: across 10 shift datasets it scores about 7% lower OOD than linear probing. Linear probing first, then fine-tuning (LP-FT), fixes most of it.
+  - Setting: vision and NLP shift benchmarks. Ours is speaker shift. Similarity: medium.
+  - A lower LR is a weaker version of the same remedy. LP-FT itself needs a code flag and is the next step if the lower LR helps only partly.
+- **Tried before:** A005 *raised* the base EN LR (6e-5, discard). No lower LR was tried, and none on a large model.
+- **Cost:** 3 × ~100 GPU-min. s42 + s43 run in parallel on lane 2; s44 goes on lane 1 after D002s43.
+
 ## Needs human
