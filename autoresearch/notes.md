@@ -610,5 +610,37 @@ The memory of the search across sessions. Before each run, write the hypothesis.
   - **Caveat:** their gains need very long schedules ("patient", 1k–10k+ epochs). We train ~10 epochs in 15 min, so the effect may be much smaller here.
 - **Tried before:** no. All KD so far used cached teacher logits on clean clips. OOF teachers (B013) attacked the same memorisation problem by holding out speakers and failed because the OOF teachers were weak.
 - **Cost:** 12 jobs over two kernels, ≈ 70 GPU-min each.
+- **Outcome B016 (2026-11-07): prediction held in size, but it is not significant, and the S2F2 harm itself weakened with a third seed.**
+  - S2F2 MTKD-last vs MTKD (3 seeds): +3.12 pt, CI [−1.65, +7.93], P = 0.91 (fixed fold; predicted ≥ +3). By seed: +5.3 / +4.2 / −0.2.
+  - FR: 0.771 vs 0.719 (+5.2; predicted ≥ +5). vs FT: +0.50, CI [−3.07, +3.75] (at FT level, as predicted).
+  - **Secondary held:** the last FR teachers have train conf 0.998, agree 1.000, off-label 0.408 (vs 0.503 / 0.893 / 0.705 for the epoch-5 teacher).
+  - S3F3 MTKD-last vs MTKD −1.54, CI [−6.46, +3.28] (within ±2, as predicted).
+  - **But:** seed 44 MTKD with the epoch-5 teacher was *not* hurt on S2F2 (0.693 vs FT 0.696). The 3-seed S2F2 MTKD − FT is now −2.62, CI [−7.42, +1.79], so the "reproducible harm" (D002s43) was 2 of 3 seeds.
+  - **Learned:**
+    - Consistent with the near-uniform early teacher causing the S2F2 losses, but not proven at this resolution.
+    - In our setting the early-stopped teacher was not the better teacher, contrary to ESKD's direction. That's 1 fold, so weak evidence.
+    - Practical rule worth adopting: check teacher train conf/agree (`teacher_diag`) before distilling. Prefer the last checkpoint when dev (2 FR speakers) picks an epoch right after the uniform phase.
+- **Outcome B017 (seed 42, 3 folds): DISCARD. Mechanism absent and compute doubled; seed 43 cancelled.**
+  - MIX-MTKD vs MIX-FT: −5.88, CI [−9.63, −2.02]. vs MTKD: −3.96, CI [−6.80, −0.99].
+  - EN Δ vs MIX-FT +2.3 / −1.7 / +1.7 (mean +0.8, so the EN falsifier isn't triggered). FR −8.3 / −15.6 / −13.5.
+  - **Secondary failed:** t_conf on mixed train clips is 0.93–0.95 (predicted ≤ 0.85). Within-language mixes stay "easy" for the teachers, so the targets barely soften.
+  - Online teachers took 150–180 s/epoch vs 82–90 (≈ 2×, more than the 1.3–1.6× assumed), giving only 5–6 epochs in 15 min. Students were undertrained (train UR 0.65–0.71). FR, with ~8% of clips, collapsed the most.
+  - Beyer et al.'s "patient" requirement is exactly what our budget can't give. A function-matching test would need ≥ 2× budget and stronger mixing (e.g. across languages, or with noise). Not worth it while the targets stay at 0.94 confidence.
+  - Side result: MIX-FT vs FT (seed 42) +1.10, CI [−2.26, +5.07]. Train UR 0.74–0.77 vs 0.95 for FT, i.e. much less fitting of the train clips. S3F3 +4.7. Followed up in B018.
+
+### B018_mixFT – mixup for the FT student alone, 5 folds × 2 seeds (written 2026-11-07, before the run)
+- **Change:** `--MIXUP 1` on the FT recipe, with no teachers (mixed-label CE). Runs for seed 42 on folds 4–5 and seed 43 on folds 1–5, so with B017's seed 42 on folds 1–3 there are 10 runs. Compared with the 10 FT runs (D002_FT3f, D002s43, B014b, B015_f45s43).
+- **Observed:** B017 MIX-FT: +1.10 vs FT (1 seed × 3 folds), train UR 0.74–0.77 vs 0.95–0.96 for FT at the same epoch count (82–90 s/epoch, same speed). FT fits its train clips almost perfectly within 15 min. No augmentation exists in the pipeline.
+- **Mechanism:** convex combinations of clips regularise the student against memorising its ~4–5k train clips (and their label noise), which should help on unseen speakers.
+- **Prediction:**
+  - UR_lang_mean +1 to +2 vs FT (5 folds × 2 seeds).
+  - Secondary: the train–dev gap shrinks (train UR ≈ 0.75 vs ≈ 0.95), and calibration on dev improves (ECE down), since mixup is known to reduce overconfidence.
+- **Falsified if:** gain ≤ 0 over 10 vs 10 runs.
+- **Detectable?:** **underpowered.** The 5-fold × 2-seed CI is about ±2.2, so +1–2 can't be confirmed; this measures whether the lead survives. A keep would need the CI to exclude 0.
+- **Evidence: analogous.**
+  - Zhang et al. 2018, *mixup: Beyond Empirical Risk Minimization* (https://arxiv.org/abs/1710.09412): convex combinations of training examples improve generalisation and reduce memorisation of corrupt labels.
+  - MixSpeech (Meng et al. 2021, https://arxiv.org/abs/2102.12664): weighted mixing of speech features improves low-resource ASR. Different task (ASR, features rather than waveforms). Similarity: low–medium.
+- **Tried before:** only B017's side arm (above).
+- **Cost:** 7 jobs, one lane, ≈ 95 GPU-min.
 
 ## Needs human
