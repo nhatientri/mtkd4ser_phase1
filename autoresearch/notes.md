@@ -660,4 +660,26 @@ The KD ceiling here is set by the teachers:
 
 Remaining levers need more than a 15-min budget (stronger teachers, patient function matching) or more FR data.
 
+### B019_lastFR5 – last-epoch FR teacher on every fold, as the default teacher protocol (written 2026-11-07, before the run)
+- **Change:** `--TEACHER_FR_CKPT @teachers/<fold teacher>_FR_last.pth` on all 5 folds (MTKD recipe B otherwise). New jobs: folds 1, 4, 5 × seeds 42/43 (6 jobs). Together with B016's folds 2–3 × seeds 42/43, that makes 10 runs, compared with the 10 MTKD and 10 FT runs already on disk.
+- **Observed:** B016 put S2F2 back at FT level (+3.1 vs MTKD). The fold 1/4/5 FR teachers were selected at epochs 20/14/22 with train conf ≥ 0.97, so their last checkpoints should give similar targets.
+- **Mechanism:** a fully trained FR teacher gives confident, label-consistent targets on every fold. That removes the near-uniform-target harm the 2-speaker dev selection causes on some folds.
+- **Prediction:** MTKD-last vs MTKD about +0.5 to +1 pt overall (fold 2 about +3, the others about 0); vs FT about 0 to +0.5. Secondary: FR teacher train conf ≥ 0.97 on every fold.
+- **Falsified if:** MTKD-last is below MTKD by ≥ 1 pt, or any of folds 1/4/5 loses ≥ 3 pt FR vs MTKD.
+- **Detectable?:** **no** (CI about ±2.3). This is a protocol choice made on mechanism plus a no-harm check, not a keep claim.
+- **Evidence:** our own B016. ESKD ([Cho & Hariharan 2019](https://arxiv.org/abs/1910.01348)) points the other way (early-stopped teachers can teach better), so the label is **contradicted / own-data only**.
+- **Tried before:** B016 (folds 2–3).
+- **Cost:** about 85 GPU-min.
+
+### B020_L1 – a 1-layer DistilHuBERT student: does KD pay when the student is much weaker? (written 2026-11-07, before the run)
+- **Change:** `--NUM_LAYERS 1` for both FT and MTKD (recipe B otherwise, dev-selected teachers as in B002). Screen with seed 42 × 5 folds (10 jobs); add seed 43 only if the screen gain is ≥ +1.5.
+- **Observed:** KD's EN gain grows with the student's gap to the teacher. MFCC student (about 15 pt behind): EN +2.8, P = 0.97 (C002). DistilHuBERT L2 (about 6 pt behind): EN +1.7 on test, about 0 on dev.
+- **Mechanism:** a weaker student overfits less precisely and has more to learn from the teacher's class similarities (dark knowledge). With 2 layers, the student already nearly matches what the hard labels can teach.
+- **Prediction:** L1 MTKD − L1 FT ≥ +2 pt UR_lang_mean (EN ≥ +3). Secondary: the L1 FT student is ≥ 3 pt below L2 FT (a real gap), and L1 MTKD's top-1 agreement with the teacher is higher than L1 FT's.
+- **Falsified if:** gain ≤ +1 pt with L1 FT ≥ 3 pt below L2 FT.
+- **Detectable?:** marginal. The 1-seed × 5-fold CI is about ±3, so only a ≥ 3 pt gain would be clear; seed 43 is added if the screen shows ≥ +1.5.
+- **Evidence: analogous.** Wav2Small ([Wav2Small 2024](https://arxiv.org/abs/2408.13920)) distils a wav2vec2/WavLM-style emotion teacher into 72K–3M-parameter students from teacher outputs alone, motivated by "training small models using human annotations has been unsuccessful". That is a different task (A/D/V regression), similarity medium. I found no paper testing KD gain against the student–teacher gap in SER.
+- **Tried before:** C002 (MFCC student); smoke test only for L1.
+- **Cost:** about 140 GPU-min (screen).
+
 ## Needs human
