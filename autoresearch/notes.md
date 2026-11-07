@@ -722,5 +722,16 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
   - Domain gap: read audiobooks vs acted Quebec French emotion. No SER paper found on this exact transfer.
 - **Tried before:** no (B017 used mixed labelled clips, not new audio).
 - **Cost:** 10 jobs, about 150 GPU-min.
+- **Outcome B021 (2026-11-07, seed 42 × 5 folds, ≈180 GPU-min): INCONCLUSIVE. The transfer set was domain-mismatched, so the idea wasn't really tested; no seed 43.**
+  - TFR vs MTKD-last: **+0.51 pt**, CI [−1.77, +2.91], P = 0.67 (screen threshold +1.5 not met).
+    - Per fold: S1 −0.1, S2 +1.6, S3 +1.2, S4 +1.5, S5 −1.6.
+    - vs FT: +0.79, CI [−1.63, +3.46].
+  - By language vs MTKD-last: **FR +1.7** (0.0 / +4.2 / +1.0 / +3.1 / 0.0; predicted +2 to +5); **EN −0.6** (S5 −3.2). Transfer runs got 9 epochs vs 11–12 in the 15-min budget, so EN was seen fewer times.
+  - TFRH (hard targets) vs MTKD-last +0.32 (FR +1.2, EN −0.6). TFR vs TFRH +0.19, CI [−1.16, +1.27]: soft ≈ hard.
+  - **Secondary failed, so the domain-mismatch clause applies:** on MLS segments the FR teachers say "neutral" for 75–83% at conf 0.976–0.990; anger ≤ 2%, happiness 7–12%, sadness 9–15%. The EN teachers, which aren't used for these FR-routed clips, say "happiness" for 77–85%. Read audiobooks are mostly calm, and the teachers are overconfident out of domain. The student mostly learns "French speech ≈ neutral", plus a little more French acoustics.
+  - **Learned:**
+    - Extra French audio moved FR in the predicted direction on 3 of 5 folds, but at the lower edge and not significantly, while costing EN epochs.
+    - Soft labels add nothing over hard ones when the teacher is 0.98 confident, which is consistent with every earlier result.
+    - A fair test needs **expressive** unlabelled French (acted or spontaneous emotional speech; no such public set found on the Hub today) and either a bigger time budget or a fixed number of EN steps, so EN isn't diluted.
 
 ## Needs human
