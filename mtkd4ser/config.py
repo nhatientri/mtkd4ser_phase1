@@ -8,6 +8,8 @@ every field below. The full config is saved inside every checkpoint and results 
 import argparse
 from dataclasses import asdict, dataclass, fields
 
+FROZEN_PROBE_PREFIX = "probe:"
+
 
 @dataclass
 class Config:
@@ -114,6 +116,8 @@ def parse_args(argv=None) -> Config:
 
 
 def _short(backbone: str) -> str:
+    if backbone.startswith(FROZEN_PROBE_PREFIX):
+        return "probe-" + _short(backbone.removeprefix(FROZEN_PROBE_PREFIX))
     return backbone.rstrip("/").split("/")[-1]
 
 

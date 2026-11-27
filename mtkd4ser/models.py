@@ -20,11 +20,59 @@ import os
 import torch
 import torch.nn as nn
 from transformers import AutoFeatureExtractor, AutoModelForAudioClassification
+from transformers.modeling_outputs import SequenceClassifierOutput
 
 from .checkpoints import load_checkpoint
-from .constants import ID2LABEL, LABEL2ID, NUM_CLASSES
+from .config import FROZEN_PROBE_PREFIX
+from .constants import ID2LABEL, LABEL2ID, NUM_CLASSES, SAMPLING_RATE
 
 MFCC_BACKBONE = "mfcc-cnn"
+
+
+class FrozenSpeechProbe(nn.Module):
+    """Pool the real audio frames of a frozen encoder and fit a linear classifier."""
+
+    def __init__(self, encoder, whisper_frontend=None):
+        super().__init__()
+        self.encoder = encoder.requires_grad_(False).eval()
+        self.whisper_frontend = whisper_frontend
+        self.classifier = nn.Linear(2 * encoder.config.hidden_size, NUM_CLASSES)
+
+    def train(self, mode=True):
+        super().train(mode)
+        self.encoder.eval()
+        return self
+
+    @torch.no_grad()
+    def _frames(self, waveforms, attention_mask):
+        if self.whisper_frontend is None:
+            states = self.encoder(waveforms, attention_mask=attention_mask).last_hidden_state
+            mask = self.encoder._get_feature_vector_attention_mask(states.shape[1], attention_mask)
+            return states, mask
+
+        frontend = self.whisper_frontend
+        waveforms = waveforms.masked_fill(~attention_mask.bool(), 0)
+        features = frontend(
+            waveforms.float().cpu().numpy(), sampling_rate=SAMPLING_RATE, padding="max_length",
+            truncation=True, return_tensors="pt",
+        ).input_features.to(waveforms.device)
+        states = self.encoder(features).last_hidden_state
+        # The first convolution preserves length and the second has stride two.
+        stride = frontend.hop_length * self.encoder.conv2.stride[0]
+        lengths = attention_mask.sum(dim=1)
+        positions = torch.arange(states.shape[1], device=states.device) * stride
+        return states, positions.unsqueeze(0) < lengths.unsqueeze(1)
+
+    def forward(self, input_values, attention_mask):
+        states, mask = self._frames(input_values, attention_mask)
+        states = states.float()
+        weights = mask.unsqueeze(-1)
+        count = weights.sum(dim=1).clamp_min(1)
+        mean = states.masked_fill(~weights, 0).sum(dim=1) / count
+        centered = (states - mean.unsqueeze(1)).masked_fill(~weights, 0)
+        std = (centered.square().sum(dim=1) / count).sqrt()
+        logits = self.classifier(torch.cat([mean, std], dim=-1))
+        return SequenceClassifierOutput(logits=logits)
 
 
 class SERModel(nn.Module):
@@ -58,6 +106,27 @@ class SERModel(nn.Module):
 
 
 def build_model(backbone: str, num_layers: int | None = None, device="cpu") -> SERModel:
+    if backbone.startswith(FROZEN_PROBE_PREFIX):
+        if num_layers:
+            raise ValueError("--NUM_LAYERS is unsupported for frozen speech probes")
+        from transformers import AutoConfig, AutoModel, WhisperForAudioClassification
+
+        checkpoint = backbone.removeprefix(FROZEN_PROBE_PREFIX)
+        config = AutoConfig.from_pretrained(checkpoint)
+        if config.model_type == "whisper":
+            frontend = AutoFeatureExtractor.from_pretrained(checkpoint)
+            model, loading = WhisperForAudioClassification.from_pretrained(
+                checkpoint, config=config, output_loading_info=True,
+            )
+            missing_encoder = [key for key in loading["missing_keys"] if key.startswith("encoder.")]
+            if missing_encoder:
+                raise ValueError(f"Missing pretrained Whisper encoder weights: {missing_encoder}")
+            encoder = model.encoder
+            return SERModel(FrozenSpeechProbe(encoder, frontend), False, backbone, None).to(device)
+        if config.model_type not in {"wav2vec2", "wavlm", "hubert"}:
+            raise ValueError(f"Unsupported frozen speech probe backbone: {config.model_type}")
+        encoder = AutoModel.from_pretrained(checkpoint, config=config)
+        return SERModel(FrozenSpeechProbe(encoder), _do_normalize(checkpoint), backbone, None).to(device)
     if backbone == MFCC_BACKBONE:
         if num_layers:
             raise ValueError(f"--NUM_LAYERS truncates transformer backbones; it has no meaning for {MFCC_BACKBONE}")
@@ -78,12 +147,15 @@ def build_model(backbone: str, num_layers: int | None = None, device="cpu") -> S
     # Freeze the CNN feature encoder – standard practice for low-resource SER
     if hasattr(hf_model, "freeze_feature_encoder"):
         hf_model.freeze_feature_encoder()
-    try:
-        do_normalize = bool(getattr(AutoFeatureExtractor.from_pretrained(backbone), "do_normalize", True))
-    except Exception:
-        do_normalize = True
-    model = SERModel(hf_model, do_normalize, backbone, num_layers)
+    model = SERModel(hf_model, _do_normalize(backbone), backbone, num_layers)
     return model.to(device)
+
+
+def _do_normalize(backbone: str) -> bool:
+    try:
+        return bool(getattr(AutoFeatureExtractor.from_pretrained(backbone), "do_normalize", True))
+    except Exception:
+        return True
 
 
 def load_model_from_checkpoint(path: str, device="cpu", fallback_backbone="facebook/wav2vec2-base",
