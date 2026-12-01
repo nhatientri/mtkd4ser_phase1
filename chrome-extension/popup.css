@@ -1,0 +1,31 @@
+:root {
+  color-scheme: dark;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #111917;
+  color: #eef7f1;
+}
+
+body { width: 320px; margin: 0; padding: 18px; }
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+h1 { font-size: 16px; font-weight: 700; letter-spacing: -.03em; margin: 0; }
+.mark { display: flex; gap: 2px; align-items: center; justify-content: center; width: 32px; height: 32px; background: #b4f1cc; border-radius: 9px; }
+.mark i { width: 2px; height: 7px; border-radius: 2px; background: #174f3e; }
+.mark i:nth-child(even) { height: 12px; }
+.mark i:nth-child(3) { height: 18px; }
+.result { min-height: 110px; padding: 15px; background: #1a2521; border: 1px solid #2f4038; border-radius: 12px; }
+.state { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #bbccc2; }
+#state-dot { width: 7px; height: 7px; border-radius: 50%; background: #8c9c92; }
+[data-active] #state-dot { background: #85edb6; box-shadow: 0 0 0 3px #294b3a; }
+#emotion { font-size: 26px; line-height: 1.1; letter-spacing: -.04em; margin: 12px 0 5px; font-weight: 650; }
+#detail, .footnote { color: #bbccc2; font-size: 12px; margin: 0; }
+#scores { padding: 10px 0 0; margin: 0; list-style: none; }
+#scores li { display: grid; grid-template-columns: 71px 1fr 37px; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; }
+#scores li span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+meter { width: 100%; height: 9px; accent-color: #9ce9bb; }
+meter::-webkit-meter-bar { background: #32463c; border: none; }
+meter::-webkit-meter-optimum-value { background: #9ce9bb; }
+button { width: 100%; margin-top: 13px; padding: 10px; background: #b4f1cc; color: #123728; font: inherit; font-weight: 700; border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
+button[data-active] { color: #eef7f1; background: #25342e; border-color: #52685b; }
+button:disabled { opacity: .65; cursor: wait; }
+button:focus-visible { outline: 2px solid #edf7f1; outline-offset: 3px; }
+.footnote { margin-top: 10px; text-align: center; }

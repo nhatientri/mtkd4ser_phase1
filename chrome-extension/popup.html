@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Speech Emotion</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <h1>Speech Emotion</h1>
+  </header>
+  <main>
+    <section class="result" aria-label="Latest prediction">
+      <div class="state"><span id="state-dot"></span><span id="state">Idle</span></div>
+      <p id="emotion" aria-live="polite">Ready to analyze</p>
+      <p id="detail">Play speech in the current tab to get an estimate.</p>
+      <ul id="scores" aria-label="Model scores" hidden></ul>
+    </section>
+    <button id="toggle" type="button" disabled>Start analysis</button>
+    <p class="footnote">English and French speech · Processed on this computer</p>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

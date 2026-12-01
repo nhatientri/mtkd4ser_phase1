@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "MTKD4SER · Speech Emotion",
+  "description": "Test an English and French speech-emotion model on Chrome tab audio.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "offscreen", "tabCapture"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": {
+    "default_title": "Speech Emotion",
+    "default_popup": "popup.html"
+  },
+  "background": {"service_worker": "background.js", "type": "module"}
+}

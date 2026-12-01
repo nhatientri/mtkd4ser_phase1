@@ -185,3 +185,22 @@ python predict_video.py talk.mp4 --srt talk.srt --video-out talk_sub.mp4
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
+
+## Chrome extension
+
+The unpacked extension analyzes the audio of the selected Chrome tab. It shows a model estimate roughly every four seconds while speech is playing. The browser sends audio windows to a model server on this computer. The server processes them in memory.
+
+1. From the project folder, activate the Python environment and start the server:
+
+   ```bash
+   conda activate ser
+   python serve_extension.py
+   ```
+
+   The server uses the default multilingual checkpoint from [Emotion from a video](#emotion-from-a-video-inference). Use `--model /path/to/checkpoint.pth` to choose a different checkpoint. The first run may need to retrieve the matching backbone from Hugging Face.
+
+2. In Chrome 116 or later, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the `chrome-extension` folder.
+3. Play a few seconds of clear English or French speech in a regular tab. Open **Speech Emotion** from the extensions menu and click **Start analysis**.
+4. Reopen the popup to check the latest estimate or click **Stop analysis**. Closing the captured tab also ends capture.
+
+The model was trained on labeled English and French speech. Treat estimates on music, mixed audio, and everyday conversation as exploratory.
