@@ -1,0 +1,15 @@
+Shared Whisper head. Five speaker-held-out development folds. UR (%).
+Frozen Whisper-medium, training-only standardization, logistic regression C=0.1.
+Fold  Clips     Specialists          Pooled     Equal loss       Mean only
+   1    565           78.12           72.41           74.97           76.39
+   2    606           79.96           77.24           79.13           75.48
+   3    612           74.17           67.13           68.86           70.98
+   4    674           64.84           62.11           62.82           66.50
+   5    612           66.02           66.17           64.87           66.01
+specialists                  EN 69.62  FR 75.62  mean UR 72.62  accuracy 71.21
+pooled                       EN 69.48  FR 68.54  mean UR 69.01  accuracy 70.05
+  vs specialists -3.61 pp [-6.64, -0.75], paired 95% CI
+pooled_equal_language_loss   EN 69.22  FR 71.04  mean UR 70.13  accuracy 70.16
+  vs pooled +1.12 pp [-0.44, +2.85], paired 95% CI
+pooled_mean_only             EN 68.81  FR 73.33  mean UR 71.07  accuracy 70.03
+  vs pooled +2.06 pp [-1.09, +5.04], paired 95% CI
