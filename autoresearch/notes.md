@@ -764,4 +764,11 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
 - **Five-fold confirmation (fetched 2026-11-30, commit `b305262`, seed 42):** All 20 jobs across the screen and confirmation succeeded. English dev UR averaged 0.7355 vs 0.5894, **+14.61 points** (paired 95% CI [+11.10, +18.42]); macro-F1 was 0.7326 vs 0.5724 and accuracy was 0.7419 vs 0.5897. French dev UR averaged 0.8146 vs 0.6396, **+17.50 points** (paired 95% CI [+9.34, +26.41]); macro-F1 was 0.8009 vs 0.6245 and accuracy was 0.7976 vs 0.6214. P(gain > 0) was 1.000 in both comparisons. These are equal-weight fold means on speaker-held-out development data.
 - **Decision:** Keep Whisper-medium as the stronger frozen backbone under this probe recipe. The French Whisper macro-F1 fell to 0.693 and 0.688 on folds 4 and 5, illustrating how much speaker splits affect absolute scores. The separate fold-1 contrasts with the existing fine-tuned specialists remain inconclusive. Teacher replacement and any distillation benefit remain unmeasured.
 
+### A011_block6EN – read frozen wav2vec2-base after block 6 instead of block 12 (recorded 2026-12-01, after the run; exploratory)
+
+- **Change:** Same A011 English probe and matched control jobs (archived commit `b305262`, seed 42, 30-minute budget), but `FrozenSpeechProbe` reads the output of transformer block 6. A forward hook on `encoder.layers[5]` was checked on the first batch against `hidden_states[6]` (exact match), and `last_hidden_state` against `hidden_states[12]`. Built by `a011_block6.py` from the A011 kernels' own job lists (`A011_block6EN`, `A011_block6EN_f45`).
+- **Motivation:** A011's 14.6-point Whisper lead could come partly from reading wav2vec2 at its last layer, which is tuned for its pretraining objective. Middle layers may keep more paralinguistic information (no paper was searched for this run). No prediction was written before the run, so this result is exploratory.
+- **Outcome (five dev folds, one seed):** block 6 averaged 63.50% UR vs 58.94% for block 12, **+4.56 points**, and improved all five folds (+2.36 to +6.58). Whisper (73.55%) still led block 6 by 10.05 points. [Report](a011_block6_report.txt)
+- **Decision:** Keep as a finding about the frozen-probe control. The A011 Whisper gap is partly a layer-choice effect but most of it remains. No fine-tuned teacher changes.
+
 ## Needs human
