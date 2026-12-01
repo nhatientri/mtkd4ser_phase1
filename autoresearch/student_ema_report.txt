@@ -1,0 +1,11 @@
+Dev screen, seed 42. Raw and EMA use the same 10-epoch training trajectory.
+Fold  Updates  Raw UR  EMA UR    Gain   Raw accuracy  EMA accuracy   Best epochs
+   1     5380   67.99%   68.85%   +0.86        70.62%        70.80%        10/6
+   2     5410   69.04%   68.15%   -0.88        63.20%        63.37%         8/9
+   3     5240   70.21%   72.11%   +1.90        66.18%        66.18%         3/6
+UR_lang_mean: 69.08% → 69.71%
+       UR_en: 63.86% → 64.76%
+       UR_fr: 74.31% → 74.65%
+         acc: 66.67% → 66.78%
+Paired gain: +0.63 pp [-1.51, +3.28] (95% CI). Improved folds: 2/3.
+Screen does not pass the +0.75 pp and majority-of-folds threshold.
