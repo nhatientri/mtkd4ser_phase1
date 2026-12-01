@@ -1,0 +1,16 @@
+Dev-only inference screen. Five folds, paired seeds 42 and 43.
+Priors use training speakers only. No language metadata is needed at inference.
+Fold  Clips  Train class prior (anger, happiness, neutral, sadness)
+   1    565  21.00%, 29.95%, 28.76%, 20.30%
+   2    606  22.44%, 29.55%, 29.25%, 18.76%
+   3    612  18.00%, 30.11%, 32.47%, 19.41%
+   4    674  18.70%, 29.91%, 30.08%, 21.31%
+   5    612  21.52%, 28.26%, 29.31%, 20.91%
+
+Fold-mean performance and delta against the seed-averaged single-model control
+Arm                      UR     EN UR   FR UR   Accuracy     UR gain [95% CI]       Fold gains
+Single model            68.48   66.44   70.52     66.69
+Single, half prior      68.29   66.68   69.90     66.70    -0.19 [-0.81, +0.28]     +0.39, +0.11, +0.02, -1.13, -0.35
+Single, full prior      67.79   66.63   68.96     66.40    -0.69 [-1.59, +0.13]     +0.19, -0.49, -1.13, -1.89, -0.11
+Two-seed ensemble       69.76   67.44   72.08     67.86    +1.28 [-0.09, +2.67]     -0.57, +2.87, +1.44, +0.57, +2.09
+Ensemble, half prior    69.61   67.54   71.67     67.67    +1.13 [-0.29, +2.56]     +0.35, -0.31, +0.72, +1.84, +3.03
