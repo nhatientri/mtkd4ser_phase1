@@ -785,4 +785,16 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
 - **Outcome:** 69.08% → 69.71%, **+0.63** [−1.51, +3.28], improved 2/3 folds (+0.86, −0.88, +1.90). EN +0.90 and FR +0.34. [Report](student_ema_report.txt)
 - **Decision:** Screen fail. Discard.
 
+### D006_decoding – inference-only changes on saved label-only students (recorded 2026-12-01, dev only, no training)
+
+- **Change:** `student_decoding.py` reuses saved dev predictions of the FT students (seeds 42 and 43, five folds: `D002_FT3f`/`D002s43`, `B014b_f45`/`B015_f45s43`). Arms: prior correction with the training-speaker class prior (half or full strength), two-seed probability averaging, and both together.
+- **Outcome vs seed-averaged single model (68.48% UR):** half prior −0.19 [−0.81, +0.28], full prior −0.69 [−1.59, +0.13]. Two-seed ensemble **+1.28** [−0.09, +2.67], with accuracy +1.17. Ensemble + half prior +1.13 [−0.29, +2.56]. [Report](student_decoding_report.txt)
+- **Decision:** Discard prior correction. The training prior is only mildly imbalanced (18–32% per class), and errors concentrate on the common happiness/neutral classes, so a global prior explanation is weak. The ensemble is unresolved and doubles inference cost, so it is low priority.
+
+### D007_frozenEnsemble – fixed mixtures of frozen-probe probabilities (recorded 2026-12-01, dev only, no training)
+
+- **Change:** `frozen_ensemble.py` blends saved A011 dev probabilities at fixed weights: Whisper with 25% or 50% of wav2vec2 block 6 (EN) or WavLM Base Plus (FR). Five folds, seed 42.
+- **Outcome:** EN 25% +0.52 [−0.63, +1.59] and 50% −0.24. FR 25% −0.00 and 50% −4.17 [−8.81, +0.30]. [Report](frozen_ensemble_report.txt)
+- **Decision:** Discard. The weaker frozen encoders add nothing measurable to Whisper.
+
 ## Needs human
