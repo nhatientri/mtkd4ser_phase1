@@ -797,4 +797,11 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
 - **Outcome:** EN 25% +0.52 [−0.63, +1.59] and 50% −0.24. FR 25% −0.00 and 50% −4.17 [−8.81, +0.30]. [Report](frozen_ensemble_report.txt)
 - **Decision:** Discard. The weaker frozen encoders add nothing measurable to Whisper.
 
+### B024_whisperKD – distil the per-language Whisper heads into the B022 student (recorded 2026-12-01, after the run; exploratory)
+
+- **Change:** Teachers are the A012 specialist heads. Their logistic-regression decision scores on each fold's train clips are exported by kernel `b024-whisper-targets` (`b305262`) and replace the cached teacher logits. The student run is otherwise B022's MTKD arm exactly (`72cb095`, language routing, λ = 0.25, T = 5, 10 FP32 epochs, seeds 42/43, five folds, same update counts). Audio/label digests check that teacher rows and student rows match. Kernels `b024-a`/`b024-b`.
+- **Motivation:** A011/A012 showed Whisper features far above the fine-tuned teachers' frozen controls. Whisper head dev UR was 69.62 EN / 75.63 FR. No numeric prediction was written before the run.
+- **Outcome (held-out test, 10 fold-seed pairs):** Whisper MTKD 64.24 EN / 64.58 FR / 64.41 mean, accuracy 63.67. Against labels only, **EN +2.12** [+1.03, +3.30], FR −2.81 [−9.17, +2.81], mean −0.35 [−3.49, +2.79], and accuracy +1.88 [+0.77, +3.26]. Against the existing specialist MTKD: mean +0.17 [−1.97, +2.51], EN +2.11 [+0.52, +3.26]. [Report](whisper_distillation_report.txt)
+- **Decision:** This is the first KD arm with a reliable English gain over labels alone. French losses cancel it in the equal-language mean, and S2F2 FR fell from 81.25 to 66.67. Keep as a candidate teacher. The French teacher (336 CaFE clips per fold) is the weak point.
+
 ## Needs human
