@@ -1,0 +1,271 @@
+MTKD4SER recognition improvement hypotheses
+
+Proposed experiments after B025, December 1, 2026
+
+B024 Whisper distillation improved English held-out UR by 2.12 points
+against human labels. French moved by -2.81 points and equal-language UR
+by -0.35 points. B025 labels-only Oréau reduced CaFE UR by 4.48 points.
+Whisper KD + Oréau had the highest observed bilingual mean (64.98%),
+0.22 points above labels alone, with a paired interval spanning zero.
+
+Audit of cached Oréau targets: across the five CaFE-only Whisper heads,
+754 of 1,430 predictions were sadness (52.7%), compared with 71 of 286
+human labels (24.8%). Mean maximum softmax probability at temperature 1
+was 81.23%. This is a measure of output concentration and confidence, not
+a calibration comparison. The five heads scored the same 286 clips.
+Source: runs/b025-oreau-targets/ckpt/results/oreau_targets_F1–F5.npz.
+
+1. English Whisper KD with French human labels — first student screen
+   Hypothesis: B024's English gain can survive without direct French KD.
+   Compare labels only, Whisper KD in both languages as used in B024,
+   and English-only Whisper KD. French examples use full
+   cross-entropy in the third arm. Reuse the B024 targets and controls
+   where protocols match. Track French UR even though its loss uses only
+   labels, because the languages share student parameters. B014 disabled
+   the French term for the earlier non-Whisper teacher pair.
+
+2. Refit the French Whisper head with Oréau — first teacher screen
+   Hypothesis: French targets improve when the teacher has seen expressive
+   speech from both French corpora. Keep the Whisper encoder frozen.
+   Compare CaFE-only and CaFE+Oréau heads with the same feature recipe and
+   training-only normalization, and include an equal-corpus-weight fit.
+   Score CaFE dev and a speaker-disjoint Oréau evaluation split for all
+   heads. If the new head advances, compare it with the CaFE-only teacher
+   using identical student clips, order, and update counts. Use
+   speaker-cross-fitted logits for all scored student training clips in
+   that comparison, including CaFE, so differences in in-sample versus
+   out-of-sample scoring cannot explain the teacher effect. Measure per
+   corpus UR, sadness precision and recall, and calibration.
+
+3. Oréau exposure with a replay control
+   Hypothesis: the harm in labels-only B025 partly follows from replaying
+   fewer CaFE clips. Compare the original budget plus two same-budget
+   extensions. Both extensions see the original IEMOCAP and CaFE
+   exposures. One spends the same extra step slots on Oréau and the other
+   on CaFE replay. Match the label distribution in the extra slots as far
+   as possible and use identical step-based schedules in the extensions.
+   Compare the two extensions to isolate the added data source and use
+   B025 to estimate the effect under a fixed original budget.
+
+4. Whisper teachers that disagree across French corpora
+   Hypothesis: a teacher's disagreement across different training corpora
+   identifies unreliable targets even when each head is confident. Score
+   with a CaFE-trained head and an Oréau-trained head, both cross-fitted
+   where applicable. Use the same average of both teachers' probabilities
+   as the target in three arms. Compare constant KD weight, per-clip KD
+   weight based on agreement, and an agreement-weight permutation within
+   label, corpus and confidence strata. Match mean KD weight and retain
+   human-label supervision for every example. This tests
+   whether disagreement itself selects useful supervision beyond
+   confidence or simply applying less KD.
+
+5. Separate teacher class bias from relative probabilities
+   Hypothesis: a French teacher can supply useful relationships between
+   emotions even when its overall prediction mix is skewed. Use the same
+   cached targets and training rows to compare standard KD with subtracting
+   a training-only, corpus-specific logit offset or distilling only the
+   relative non-target probabilities. Fit the offset from inner
+   speaker-held-out predictions and include class-conditional label
+   smoothing as a control. Inspect anger/sadness confusions on both
+   French corpora. B015's on/off agreement gate tested a different idea.
+
+6. Student backbone by supervision factorial
+   Hypothesis: student capacity matters more than teacher choice, or the
+   larger student can use teacher predictions better. Compare DistilHuBERT
+   and WavLM Base Plus under both human labels and identical Whisper KD.
+   Match data and optimizer updates for the main analysis. Record a
+   compute-matched comparison if the speed gap is large, plus model size
+   and single-clip latency on the same hardware.
+
+7. A shared Whisper head with small language-specific corrections
+   Hypothesis: a shared decision function with small per-language
+   corrections recovers part of A012's specialist advantage, especially
+   on French. Compare the pooled head, pooled head plus regularized
+   low-rank corrections, capacity-matched pooled head, and two fully
+   separate heads on identical features. Use language metadata for this
+   teacher analysis. Any surviving head can supervise the same audio-only
+   student. A deployable routed teacher is a separate evaluation.
+
+8. Temporal pooling with a shuffled-segment control
+   Hypothesis: where an emotion occurs in the clip carries information
+   lost by whole-clip mean and standard deviation. Cache pooled features
+   for three contiguous segments from the same contextualized Whisper
+   frames. Fit comparable heads on ordered segments, independently
+   shuffled segments and whole-clip statistics. Use the ordered-versus-
+   shuffled contrast to isolate what the readout gets from segment
+   position. If the effect transfers to DistilHuBERT, try the same readout
+   there before trying a more expensive attention head.
+
+9. Cross-corpus geometry after removing class averages
+   Hypothesis: French clips with the same human emotion share useful
+   within-class variation across CaFE and Oréau. Distill teacher
+   similarities between cross-corpus, same-label training examples after
+   subtracting train-only class-by-corpus means. Compare this with
+   uncentered relational KD, ordinary supervised contrastive training and
+   a control with teacher similarities shuffled within emotion.
+   Subtracting a mean removes one corpus-level shift per class. The
+   remaining similarities can still contain recording and speaker cues.
+
+10. Preserve IEMOCAP excitement as an auxiliary label
+    Hypothesis: forcing happiness and excitement into one target early
+    loses a useful distinction. If original annotations are available,
+    add a small English-only auxiliary head for the five original labels
+    and keep the four-class primary head. Compare against a parameter-
+    matched auxiliary head reproducing the merged target. Keep the same
+    four-class benchmark and inspect happiness and neutral recall.
+
+11. Consistency under mild channel perturbations
+    Hypothesis: the student improves on microphone and background-noise
+    shifts when its clean and mildly changed predictions agree. Compare
+    labels-only, augmentation alone and augmentation with consistency
+    loss. Match the number of clean and augmented views across the latter
+    two arms. Report clean UR and UR on a fixed noise and channel stress
+    set. Test one perturbation at a time before combining them.
+
+Sequence and evaluation
+
+- Start with experiments 1 and 2. The first can reuse B024 logits. For
+  the second, cache frozen French features once and fit cheap heads
+  before committing to new student runs. Run experiment 3 next if the
+  teacher and student results still leave the Oréau effect unresolved.
+- Screen on three predefined speaker-held-out development folds and
+  confirm promising recipes on all five with paired seeds. Reuse
+  historical controls only when partitions, training recipe, and
+  checkpoint selection match. Keep the final test comparison fixed until
+  the recipe is selected. Past test results have informed these
+  hypotheses, so an independent corpus would strengthen a final claim.
+- Predefine the minimum gain worth pursuing and the allowed trade-off
+  between languages before running each screen. Keep equal-language UR
+  primary, and record accuracy, macro-F1, EN and FR UR, per-class recalls,
+  and paired fold differences. For French-specific hypotheses, declare
+  the French metric and English guardrail before running.
+
+Related research
+
+Decoupled KD has been tried for SER, and general KD work has studied
+cross-fitting. Here the cross-fitting groups are speakers.
+Whisper attentive pooling, temporal modeling, multilingual low-rank
+adaptation, cross-corpus emotion alignment, and adaptive multi-teacher
+relational KD all have precedents. Experiments 4 and 9 are candidates for
+original contributions at the level of the specific intervention and
+its controls. The literature search does not establish priority.
+
+  Decoupled KD for SER: https://arxiv.org/abs/2303.05134
+  Cross-fitting for KD: https://arxiv.org/abs/2104.09732
+  Adaptive relational KD for SER: https://arxiv.org/abs/2607.25289
+  Attentive Whisper pooling: https://arxiv.org/abs/2602.06000
+  Temporal context in SER: https://www.isca-archive.org/interspeech_2021/xia21b_interspeech.html
+  Multilingual low-rank adaptation: https://lab-msp.com/MSP/publications/Goncalves_2024_2.pdf
+  Cross-corpus emotion alignment: https://arxiv.org/abs/2308.02190
+  Multilingual benchmark design: https://arxiv.org/abs/2406.07162
+
+Earlier experiments and ongoing ideas
+
+Use speaker-held-out development UR to screen changes and record ordinary
+clip accuracy, macro-F1, and results for English and French as well. Keep
+the current four emotion labels. Report latency and model size when a change
+affects inference cost. Future confirmation should use paired folds and
+multiple seeds. Development scores are used to choose checkpoints.
+
+Priority 1. Improve a single model's audio representation
+
+- Compare a single supervised multilingual Whisper probe, pooled WavLM Base
+  Plus, and label-only DistilHuBERT on identical development folds. The frozen
+  monolingual Whisper probes showed the largest representation gains, while
+  the pooled WavLM B022 teacher scored 68.90% EN and 73.54% FR on test.
+  DistilHuBERT remains the smaller model. A joint Whisper run would test
+  whether its advantage survives sharing one classifier across languages.
+  A012 uses one cached feature extractor for all classifier arms. It
+  compares a pooled head, a pooled head with equal language loss weights,
+  and two specialist heads trained on the same folds.
+  Result: the specialist heads scored 72.62% UR and the standard pooled
+  head 69.01%. Most of the gap was on French. The specialists were routed
+  with known corpus-language metadata. A learned router was not evaluated.
+- Test one richer readout on the strongest baseline, such as learned
+  attention pooling over valid encoder frames. The block-6 result shows
+  that representations matter. It does not explain how much signal the
+  current mean-and-standard-deviation pooling leaves unused.
+  A012 also includes a mean-only head as a pooling control.
+  The shared mean-only head recovered 2.06 points against the standard
+  pooled head, with a paired interval of [-1.09, +5.04]. Giving the languages
+  equal loss weight recovered 1.12 points [-0.44, +2.85]. A factorial
+  comparison can check whether these changes interact.
+  Related experiment: https://www.isca-archive.org/interspeech_2025/leygue25_interspeech.pdf
+- Try adapting the strongest frozen encoder with small trainable adapters.
+  Match folds and checkpoint selection against the frozen encoder and record
+  the training and inference cost.
+  Related selective fine-tuning experiment: https://doi.org/10.1016/j.patcog.2026.113161
+
+Priority 2. Improve the compact student
+
+- Average weights along one supervised DistilHuBERT trajectory. B023
+  screens exponential moving averages with decay 0.995. It trains one
+  student and evaluates both weight versions after every epoch. The screen
+  advances at +0.75 percentage points in mean UR and improvement in at least
+  two of three paired folds.
+  Result: +0.63 points [-1.51, +3.28], with gains on two of three folds.
+  Accuracy rose from 66.67% to 66.78%. The screen missed the gain threshold.
+- Use mild waveform augmentation that preserves the emotion label, such
+  as controlled background noise or channel variation. Test one transform
+  at a time with matched updates. Strong masking hurt the English teacher,
+  and mixup hurt UR, so neither result establishes the effect of mild noise.
+- Revisit minority-class training only with a defined target and controls.
+  Global prior adjustment at inference failed to improve mean UR. English
+  happiness and neutral recall were 57.77% and 58.06%. The French figures
+  were 60.42% and 57.50%. Errors focus on these classes even though the two
+  are common in the pooled training data, which makes a simple global
+  rarity explanation weak. An explicit class-and-language-weighted loss
+  could change learning, but should be compared with unweighted training
+  and checked for neutral precision and the effect on both languages.
+
+Priority 3. Test whether additional supervision helps
+
+- B024 compared Whisper KD with a teacher-free control and the earlier
+  specialist KD under a matched optimizer schedule. Whisper KD improved
+  English UR and clip accuracy against labels. Its bilingual mean gain
+  remained unresolved. Experiment 1 tests how much came from the English
+  teacher.
+  B024 result: per-language Whisper heads as teachers gave EN +2.12
+  [+1.03, +3.30] and FR -2.81 [-9.17, +2.81] vs labels, so the mean was
+  -0.35 [-3.49, +2.79]. The French head (336 CaFE clips per fold) is the
+  weak point. A next step is fitting the French head on more labeled French.
+- Add labeled expressive French to the student pool.
+  B025 result: Oreau (286 clips) with hard labels alone lowered FR by -4.48
+  [-8.02, -0.73]. With Whisper KD it was neutral (+0.94), and the French
+  interaction was +5.42 [+0.73, +8.75]. Whisper KD + Oreau gave the highest
+  observed mean (64.98, +0.22 [-3.56, +3.64] vs labels). The French teacher
+  fitted on CaFE + Oreau remains untested.
+- Prefer expressive speech to audiobooks for pseudo-label transfer.
+  Earlier French audiobook transfer was mostly predicted neutral. Match
+  the labeled student update count in any repeat and record pseudo-label
+  class coverage.
+- Check whether selected English confusions reflect the merged happiness
+  and excitement label or low annotator agreement. Treat an annotation
+  audit as diagnostics and keep the four-class benchmark fixed.
+
+Lower-priority paths
+
+- Two-seed student probability averaging improved dev UR by 1.28 points
+  and accuracy by 1.17 points, but the UR interval included zero and two
+  model forwards are required. Fixed Whisper mixtures with weaker frozen
+  encoders had no clear gain.
+- Increasing the 20-second input cap is unlikely to move aggregate UR by
+  much. A local duration audit found only 16 of 5,531 IEMOCAP clips above
+  the cap and none of the 336 clips in the audited CaFE training split.
+- Set a separate track for deployment audio and out-of-corpus validation.
+  Clean IEMOCAP and CaFE development performance gives limited information
+  about recognition under background music, cross-talk, or a new corpus.
+
+Evidence files
+
+  experiment_rankings.txt
+  bilingual_control_report.txt
+  a011_block6_report.txt
+  shared_whisper_report.txt
+  student_decoding_report.txt
+  student_ema_report.txt
+  frozen_ensemble_report.txt
+  whisper_distillation_report.txt
+  oreau_control_report.txt
+  whisper_distillation_report.txt
+  oreau_control_report.txt

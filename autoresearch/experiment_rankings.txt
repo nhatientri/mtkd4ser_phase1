@@ -1,0 +1,383 @@
+MTKD4SER experiment results and rankings
+Reviewed December 1, 2026 (held-out table updated through B025)
+
+UR is unweighted recall, the mean of the per-emotion recalls. Multilingual
+rankings use the mean of English and French UR, with equal weight for each
+language. Changes are ordered by observed percentage-point gain against the
+named control. Development and held-out test results are shown separately.
+Repeated seeds and confirmation runs contribute to their experiment's final
+estimate. Comparisons with different controls or training budgets describe the
+tested recipes. Small differences can reverse across folds and seeds.
+
+HELD-OUT STUDENT TESTS
+
+B022, B024 and B025, five paired folds and two seeds per fold, matched
+update counts. All students use DistilHuBERT.
+
+Rank  Training recipe           EN UR   FR UR   Mean UR  Delta vs labels only
+   1  Whisper KD + Oreau        64.45   65.52     64.98     +0.22 [-3.56, +3.64]
+   2  Human labels only         62.13   67.40     64.76     reference
+   3  Whisper KD (B024)         64.24   64.58     64.41     -0.35 [-3.49, +2.79]
+   4  Two routed specialists    62.14   66.35     64.24     -0.52 [-3.13, +1.69]
+   5  One bilingual teacher     63.26   64.27     63.77     -0.99 [-3.23, +1.14]
+   6  Human labels + Oreau      62.33   62.92     62.62     -2.14 [-4.26, +0.54]
+
+Whisper KD was the only recipe whose English gain over labels alone excluded
+zero: +2.12 [+1.03, +3.30] (B024) and +2.32 [+1.13, +3.48] with Oreau (B025).
+Oreau with hard labels alone cost -4.48 [-8.02, -0.73] FR. With Whisper KD the
+French interaction was +5.42 [+0.73, +8.75]. No recipe's mean-UR interval
+excludes zero, so the top of the table is not resolved.
+
+Specialists minus bilingual was +0.48 points [-0.89, +2.13] overall,
+-1.13 [-1.81, -0.38] EN and +2.08 [-0.42, +5.52] FR. Bilingual minus labels
+only was +1.14 [-0.11, +2.37] EN. Brackets show reported paired 95% intervals.
+
+Earlier cross-fold comparison, five paired folds and one seed per fold.
+Labels only scored 62.85 overall (EN 61.53, FR 64.17). Specialist KD scored
+62.85 overall (EN 63.20, FR 62.50). Overall delta +0.00 [-4.59, +3.54].
+Sample-weighted recall rose from 60.68 to 61.72 in this earlier comparison.
+
+The B022 teachers themselves scored 69.08 EN / 80.21 FR for the specialists
+and 68.90 EN / 73.54 FR for the bilingual teacher, under a matched combined
+training-time budget. This is a separate result from the student ranking.
+The earlier specialist checkpoints averaged 69.08 EN / 72.50 FR on test.
+
+DEVELOPMENT RANKING — MONOLINGUAL ENCODER AND TEACHER CHANGES
+
+Rank  Experiment    Change / corpus                          UR     Delta   Control and evidence
+   1  A011          Frozen Whisper-medium / French           81.46  +17.50  Frozen WavLM Base Plus, 63.96; 5 folds, 1 seed; 95% CI [+9.34, +26.41]
+   2  A011          Frozen Whisper-medium / English          73.55  +14.61  Frozen wav2vec2 block 12, 58.94; 5 folds, 1 seed; 95% CI [+11.10, +18.42]
+   3  A003/A004     Fine-tuned WavLM Base Plus / French      84.72   +9.03  Fine-tuned wav2vec2 Base, 75.69; 1 fold, 3 seeds; seed-aware CI [+0.02, +17.74]
+   4  A011 followup Frozen wav2vec2 block 6 / English        63.50   +4.56  Frozen wav2vec2 block 12, 58.94; all 5 folds improved; 1 seed
+   5  A002          Sum layers / English                     79.07   +0.12  A001 seed 42; 1 fold, 1 seed
+   6  A005          Double learning rate / English           77.49   -1.46  A001 seed 42; 1 fold, 1 seed
+   7  A007          Batch size 16 / English                  76.39   -2.56  A001 seed 42; 1 fold, 1 seed
+   8  A009          Fine-tuned WavLM Large / English         75.27   -2.69  A001 3-seed mean; 1 fold, 3 seeds; 95% CI [-6.08, +0.77]
+   9  A006          Heavier SpecAugment / English            75.90   -3.04  A001 seed 42; 1 fold, 1 seed
+  10  A002          Sum layers / French                      72.92   -3.12  A001 seed 42; 1 fold, 1 seed
+  11  A003          Fine-tuned WavLM Base Plus / English     74.33   -4.62  A001 seed 42; 1 fold, 1 seed
+  12  A008          Freeze four layers / English             71.83   -6.13  A001 3-seed mean; 1 fold, 1 candidate seed
+  13  A010          WavLM Large, lower LR / English          69.76   -8.20  A001 3-seed mean; 1 fold, 3 seeds; also -5.51 vs A009
+
+A001 wav2vec2 Base fine-tuning anchors were EN 77.96 and FR 75.69 over
+three seeds on fold 1. For five-fold frozen English probes, the absolute order
+is Whisper-medium (73.55), wav2vec2 block 6 (63.50), block 12 (58.94).
+The strongest frozen probes used development data for checkpoint selection.
+Whisper's direct comparisons with the fine-tuned specialists on fold 1 were
+inconclusive (EN -2.87 points, FR +1.74). Its effect as a distillation teacher
+was unmeasured in the experiment records.
+
+DEVELOPMENT RANKING — MULTILINGUAL STUDENT CHANGES
+
+Rank  Experiment  Change                                  Delta   Control and evidence
+   1  B019        Use last French teacher checkpoint       +0.82  Standard MTKD; 5 folds × 2 seeds; CI [-1.68, +3.59]; +0.28 vs labels only
+   2  B010        Raise MTKD learning rate to 1e-4          +0.72  Standard MTKD; 1 fold × 3 seeds; final score 69.01
+   3  B021        Soft targets on extra French audio        +0.51  Last-checkpoint MTKD; 5 folds × 1 seed; CI [-1.77, +2.91]
+   4  B021        Hard targets on extra French audio        +0.32  Last-checkpoint MTKD; 5 folds × 1 seed
+   5  B002        Standard language-routed MTKD             +0.31  Labels only; 1 fold × 3 seeds; 68.29 vs 67.98
+   6  B003        Increase KD weight from 0.25 to 0.50      +0.24  Standard MTKD, seed 42; 1 fold × 1 seed
+   7  B011        Raise labels-only learning rate to 1e-4   +0.02  Labels only; 1 fold × 3 seeds; 68.00 vs 67.98
+   8  B015        Gate KD on teacher agreement with label   -0.07  Standard MTKD; 5 folds × 2 seeds; CI [-1.58, +1.45]; -0.61 vs labels only
+   9  B014/B015   Use English teacher only                 -0.60  Labels only; 5 folds × 2 seeds; CI [-2.55, +1.53]
+  10  C002        Add KD to MFCC+CNN student               -0.84  MFCC+CNN labels only; 1 fold × 3 seeds; 53.81 vs 54.65
+  11  B007        Uniform routing                          -0.87  Language routing, seed 42; 1 fold × 1 seed
+  12  B006        Confidence routing                       -0.96  Language routing, seed 42; 1 fold × 1 seed
+  13  B018        Mixup with labels only                   -1.14  Labels only; 5 folds × 2 seeds; CI [-3.54, +1.22]
+  14  B005        Balance languages with labels only       -1.49  Unbalanced labels only, seed 42; 1 fold × 1 seed
+  15  B013        Out-of-fold teachers at LR 1e-4          -1.57  In-fold teachers at LR 1e-4; 1 fold × 3 seeds
+  16  B004        Balance languages with MTKD              -2.03  Unbalanced MTKD, seed 42; 1 fold × 1 seed
+  17  B008        3-layer wav2vec2 Base student + MTKD      -3.54  DistilHuBERT MTKD, seed 42; 1 fold × 1 seed
+  18  B009        3-layer wav2vec2 Base student, labels    -3.75  DistilHuBERT labels only, seed 42; 1 fold × 1 seed
+  19  B017        Mixup with online teacher targets        -3.96  Standard MTKD; 3 folds × 1 seed; CI [-6.80, -0.99]
+  20  B020        1-layer DistilHuBERT, labels only         -4.90  2-layer DistilHuBERT, labels only; 5 folds × 1 seed; CI [-8.41, -1.52]
+  21  C001        Train MFCC+CNN from scratch              -13.33  DistilHuBERT labels only; 1 fold × 3 seeds; CI about [-20, -7]
+
+Additional controlled checks
+
+- The D002 three-fold standard MTKD comparison went from -0.82 points with
+  one seed to -1.30 with two. With B015's five folds and two seeds it was
+  -0.54 [-3.02, +1.93] against labels only.
+- B014 dropped the French teacher term. It initially improved by +1.13
+  against standard MTKD on three folds and two seeds. On the subsequent
+  five-fold, two-seed comparison it was -0.60 against labels only.
+- B016 last-checkpoint MTKD gained +3.12 on fold 2 and lost 1.54 on fold 3
+  versus the standard teacher checkpoints across three seeds. B019 is the
+  larger follow-up used for the ranking.
+- B017 online-target mixup also lost 5.88 points against labels-only mixup.
+  B018 labels-only mixup improved dev calibration (ECE 0.197 to 0.083).
+- B020 1-layer MTKD scored 63.10 vs 63.42 for its own labels-only control
+  (-0.32 points [-2.45, +1.73]). L1 MTKD was also -4.85 vs L2 MTKD.
+- B021 soft vs hard pseudo-labels differed by +0.19 points. Soft-target
+  transfer moved FR +1.7 and EN -0.6 vs last-checkpoint MTKD. The teacher
+  predicted neutral on 75–83% of the extra audiobook clips.
+- B010 with higher LR and MTKD was +1.00 vs its higher-LR labels-only twin.
+  B008 MTKD was +0.83 vs B009, its truncated-wav2vec2 labels-only twin.
+  B004 MTKD was +0.08 vs B005, its language-balanced labels-only twin.
+
+Run tracking
+
+S000 was a smoke test (59.38 dev UR). Teachers_v1 and toofEN/toofFR produced
+teacher checkpoints. D001 diagnosed model predictions, D003 changed GPU
+parallelism, and D004 revised the bootstrap. B012 failed on infrastructure.
+D005, the shorter-budget experiment, was deferred. These records supply
+context for the experiments rather than a change in primary UR.
+
+Sources within the repo
+
+  autoresearch/results.tsv
+  autoresearch/notes.md
+  autoresearch/crossfold_report.txt
+  autoresearch/bilingual_control_report.txt
+  autoresearch/a011_block6_report.txt
+  autoresearch/runs/<batch>/ckpt/results/*.json
+
+RAW SCORE APPENDIX
+
+Every saved score record, including checkpoints, reference arms, and
+repeated runs. Primary uses equal-language UR on multilingual records.
+Pooled UR averages class recall across the combined evaluated clips.
+S identifies the IEMOCAP session and F the CaFE fold. Values are percentages.
+
+TEST (73 saved records)
+
+Batch/result                        Seed  Fold  Clips  EN UR  FR UR  Primary  Pooled UR  Macro F1
+b022-f1/b022-f1_FTs42                 42  S1F1   1169  66.12  75.00    70.56      66.82     64.87
+b022-f1/b022-f1_FTs43                 43  S1F1   1169  64.14  76.04    70.09      65.06     63.52
+b022-f1/b022-f1_KDs42                 42  S1F1   1169  66.92  76.04    71.48      67.78     66.77
+b022-f1/b022-f1_KDs43                 43  S1F1   1169  67.71  66.67    67.19      67.94     65.52
+b022-f1/b022-f1_MTKDs42               42  S1F1   1169  65.53  77.08    71.30      66.33     64.20
+b022-f1/b022-f1_MTKDs43               43  S1F1   1169  65.74  79.17    72.45      66.83     65.33
+b022-f1/teachers_v1_EN_eval           42    S1   1085  68.18      —    68.18      68.18     66.65
+b022-f1/teachers_v1_FR_last_eval      42    F1     84      —  90.62    90.62      90.62     90.53
+b022-f2/b022-f2_FTs42                 42  S2F2   1107  63.69  79.17    71.43      65.27     65.18
+b022-f2/b022-f2_FTs43                 43  S2F2   1107  66.25  83.33    74.79      68.01     68.56
+b022-f2/b022-f2_KDs42                 42  S2F2   1107  65.15  72.92    69.03      66.23     65.35
+b022-f2/b022-f2_KDs43                 43  S2F2   1107  64.80  71.88    68.34      66.10     65.13
+b022-f2/b022-f2_MTKDs42               42  S2F2   1107  63.86  69.79    66.83      65.05     65.63
+b022-f2/b022-f2_MTKDs43               43  S2F2   1107  64.40  72.92    68.66      65.71     64.86
+b022-f2/teachers_f2_EN_eval           42    S2   1023  75.00      —    75.00      75.00     73.75
+b022-f2/teachers_f2_FR_last_eval      42    F2     84      —  81.25    81.25      81.25     79.70
+b022-f3/b022-f3_FTs42                 42  S3F3   1235  57.15  52.08    54.62      57.29     57.46
+b022-f3/b022-f3_FTs43                 43  S3F3   1235  60.73  59.38    60.05      61.29     60.57
+b022-f3/b022-f3_KDs42                 42  S3F3   1235  58.25  50.00    54.13      58.21     58.19
+b022-f3/b022-f3_KDs43                 43  S3F3   1235  60.95  52.08    56.52      60.97     59.90
+b022-f3/b022-f3_MTKDs42               42  S3F3   1235  58.63  54.17    56.40      58.76     58.35
+b022-f3/b022-f3_MTKDs43               43  S3F3   1235  60.83  52.08    56.46      60.85     59.79
+b022-f3/teachers_f3_EN_eval           42    S3   1151  67.53      —    67.53      67.53     66.60
+b022-f3/teachers_f3_FR_last_eval      42    F3     84      —  71.88    71.88      71.88     74.22
+b022-f4/b022-f4_FTs42                 42  S4F4   1115  59.20  66.67    62.93      58.65     58.79
+b022-f4/b022-f4_FTs43                 43  S4F4   1115  60.01  72.92    66.46      60.02     60.41
+b022-f4/b022-f4_KDs42                 42  S4F4   1115  61.14  72.92    67.03      61.18     59.99
+b022-f4/b022-f4_KDs43                 43  S4F4   1115  58.41  72.92    65.66      58.86     59.62
+b022-f4/b022-f4_MTKDs42               42  S4F4   1115  59.50  73.96    66.73      59.67     59.57
+b022-f4/b022-f4_MTKDs43               43  S4F4   1115  56.28  75.00    65.64      57.25     57.76
+b022-f4/teachers_f4_EN_eval           42    S4   1031  63.49      —    63.49      63.49     62.33
+b022-f4/teachers_f4_FR_last_eval      42    F4     84      —  90.62    90.62      90.62     88.66
+b022-f5/b022-f5_FTs42                 42  S5F5   1325  61.84  51.04    56.44      61.60     60.73
+b022-f5/b022-f5_FTs43                 43  S5F5   1325  62.15  58.33    60.24      62.20     62.05
+b022-f5/b022-f5_KDs42                 42  S5F5   1325  63.66  53.12    58.39      63.26     61.91
+b022-f5/b022-f5_KDs43                 43  S5F5   1325  65.67  54.17    59.92      65.38     63.85
+b022-f5/b022-f5_MTKDs42               42  S5F5   1325  61.25  51.04    56.15      61.08     60.33
+b022-f5/b022-f5_MTKDs43               43  S5F5   1325  65.33  58.33    61.83      65.41     64.40
+b022-f5/teachers_f5_EN_eval           42    S5   1241  71.21      —    71.21      71.21     71.38
+b022-f5/teachers_f5_FR_last_eval      42    F5     84      —  66.67    66.67      66.67     66.60
+b022-teachers-a/b022-teachers-a_F1    42  S1F1   1169  66.50  83.33    74.92      67.66     67.21
+b022-teachers-a/b022-teachers-a_F3    42  S3F3   1235  67.49  59.38    63.43      67.37     66.77
+b022-teachers-a/b022-teachers-a_F5    42  S5F5   1325  70.47  70.83    70.65      71.05     71.24
+b022-teachers-b/b022-teachers-b_F2    42  S2F2   1107  68.87  77.08    72.97      69.88     67.41
+b022-teachers-b/b022-teachers-b_F4    42  S4F4   1115  71.17  77.08    74.13      71.32     70.76
+cv_f1/cv_f1_FT                        42  S1F1   1169  65.61  72.92    69.26      66.13         —
+cv_f1/cv_f1_MTKD                      42  S1F1   1169  65.47  81.25    73.36      66.39         —
+cv_f2/cv_f2_FT                        42  S2F2   1107  62.92  78.12    70.52      64.54         —
+cv_f2_MTKD/cv_f2_MTKD_MTKD            42  S2F2   1107  64.77  58.33    61.55      64.94         —
+cv_f3/cv_f3_FT                        42  S3F3   1235  57.10  48.96    53.03      57.00         —
+cv_f3_MTKD/cv_f3_MTKD_MTKD            42  S3F3   1235  61.51  53.12    57.32      61.32         —
+cv_f4/cv_f4_FT                        42  S4F4   1115  60.05  69.79    64.92      59.73         —
+cv_f4/cv_f4_MTKD                      42  S4F4   1115  59.84  71.88    65.86      59.48         —
+cv_f5/cv_f5_FT                        42  S5F5   1325  61.95  51.04    56.49      61.72         —
+cv_f5/cv_f5_MTKD                      42  S5F5   1325  64.41  47.92    56.16      63.80         —
+teachers_f2/teachers_f2_EN            42    S2   1023  75.00      —    75.00      75.00         —
+teachers_f2/teachers_f2_FR            42    F2     84      —  62.50    62.50      62.50         —
+teachers_f3/teachers_f3_EN            42    S3   1151  67.53      —    67.53      67.53         —
+teachers_f3/teachers_f3_FR            42    F3     84      —  61.46    61.46      61.46         —
+teachers_f4/teachers_f4_EN            42    S4   1031  63.49      —    63.49      63.49         —
+teachers_f4/teachers_f4_FR            42    F4     84      —  90.62    90.62      90.62         —
+teachers_f5/teachers_f5_EN            42    S5   1241  71.16      —    71.16      71.16         —
+teachers_f5/teachers_f5_FR            42    F5     84      —  64.58    64.58      64.58         —
+teachers_v1/teachers_v1_EN            42    S1   1085  68.18      —    68.18      68.18         —
+teachers_v1/teachers_v1_FR            42    F1     84      —  83.33    83.33      83.33         —
+toofEN/toofEN_k1                      42    S1   1085  70.29      —    70.29      70.29         —
+toofEN/toofEN_k2                      42    S1   1085  69.88      —    69.88      69.88         —
+toofEN/toofEN_k3                      42    S1   1085  69.78      —    69.78      69.78         —
+toofEN/toofEN_k4                      42    S1   1085  69.22      —    69.22      69.22         —
+toofFR/toofFR_k1                      42    F1     84      —  93.75    93.75      93.75         —
+toofFR/toofFR_k2                      42    F1     84      —  89.58    89.58      89.58         —
+toofFR/toofFR_k3                      42    F1     84      —  90.62    90.62      90.62         —
+toofFR/toofFR_k4                      42    F1     84      —  93.75    93.75      93.75         —
+
+DEV (163 saved records)
+
+Batch/result                                               Seed  Fold  Clips  EN UR  FR UR  Primary  Pooled UR  Macro F1
+A001_baseline/A001_baseline_ENs42                            42    S1    481  78.95      —    78.95      78.95         —
+A001_baseline/A001_baseline_ENs43                            43    S1    481  78.67      —    78.67      78.67         —
+A001_baseline/A001_baseline_ENs44                            44    S1    481  76.25      —    76.25      76.25         —
+A001_baseline/A001_baseline_FRs42                            42    F1     84      —  76.04    76.04      76.04         —
+A001_baseline/A001_baseline_FRs43                            43    F1     84      —  75.00    75.00      75.00         —
+A001_baseline/A001_baseline_FRs44                            44    F1     84      —  76.04    76.04      76.04         —
+A002_layersum/A002_layersum_ENs42                            42    S1    481  79.07      —    79.07      79.07         —
+A002_layersum/A002_layersum_FRs42                            42    F1     84      —  72.92    72.92      72.92         —
+A003_wavlm/A003_wavlm_ENs42                                  42    S1    481  74.33      —    74.33      74.33         —
+A003_wavlm/A003_wavlm_FRs42                                  42    F1     84      —  83.33    83.33      83.33         —
+A004_wavlmFR/A004_wavlmFR_FRs43                              43    F1     84      —  83.33    83.33      83.33         —
+A004_wavlmFR/A004_wavlmFR_FRs44                              44    F1     84      —  87.50    87.50      87.50         —
+A005_lrEN/A005_lrEN_ENs42                                    42    S1    481  77.49      —    77.49      77.49         —
+A006_specaugEN/A006_specaugEN_ENs42                          42    S1    481  75.90      —    75.90      75.90         —
+A007_bs16EN/A007_bs16EN_ENs42                                42    S1    481  76.39      —    76.39      76.39         —
+A008_freeze4EN/A008_freeze4EN_ENs42                          42    S1    481  71.83      —    71.83      71.83         —
+A009_wavlmLargeEN/A009_wavlmLargeEN_EN                       42    S1    481  75.99      —    75.99      75.99     77.47
+A009c_wavlmLargeEN/A009c_wavlmLargeEN_ENs43                  43    S1    481  74.54      —    74.54      74.54     76.55
+A009c_wavlmLargeEN/A009c_wavlmLargeEN_ENs44                  44    S1    481  75.27      —    75.27      75.27     75.67
+A010_wavlmLargeLR/A010_wavlmLargeLR_ENs42                    42    S1    481  71.22      —    71.22      71.22     70.80
+A010_wavlmLargeLR/A010_wavlmLargeLR_ENs43                    43    S1    481  68.90      —    68.90      68.90     69.33
+A010c_wavlmLargeLR/A010c_wavlmLargeLR_ENs44                  44    S1    481  69.16      —    69.16      69.16     67.99
+A011_block6EN/A011_block6EN_ControlF1                        42    S1    481  64.64      —    64.64      64.64     65.30
+A011_block6EN/A011_block6EN_ControlF2                        42    S2    522  61.80      —    61.80      61.80     60.22
+A011_block6EN/A011_block6EN_ControlF3                        42    S3    528  58.39      —    58.39      58.39     58.65
+A011_block6EN_f45/A011_block6EN_f45_ControlF4                42    S4    590  64.38      —    64.38      64.38     65.13
+A011_block6EN_f45/A011_block6EN_f45_ControlF5                42    S5    528  68.26      —    68.26      68.26     63.71
+A011_whisperProbeEN/A011_whisperProbeEN_ControlF1            42    S1    481  62.28      —    62.28      62.28     62.28
+A011_whisperProbeEN/A011_whisperProbeEN_ControlF2            42    S2    522  58.79      —    58.79      58.79     55.81
+A011_whisperProbeEN/A011_whisperProbeEN_ControlF3            42    S3    528  51.81      —    51.81      51.81     51.43
+A011_whisperProbeEN/A011_whisperProbeEN_WhisperF1            42    S1    481  75.08      —    75.08      75.08     76.44
+A011_whisperProbeEN/A011_whisperProbeEN_WhisperF2            42    S2    522  71.68      —    71.68      71.68     71.54
+A011_whisperProbeEN/A011_whisperProbeEN_WhisperF3            42    S3    528  71.97      —    71.97      71.97     72.06
+A011_whisperProbeEN_f45/A011_whisperProbeEN_f45_ControlF4    42    S4    590  59.56      —    59.56      59.56     58.65
+A011_whisperProbeEN_f45/A011_whisperProbeEN_f45_ControlF5    42    S5    528  62.23      —    62.23      62.23     58.04
+A011_whisperProbeEN_f45/A011_whisperProbeEN_f45_WhisperF4    42    S4    590  76.47      —    76.47      76.47     76.69
+A011_whisperProbeEN_f45/A011_whisperProbeEN_f45_WhisperF5    42    S5    528  72.54      —    72.54      72.54     69.55
+A011_whisperProbeFR/A011_whisperProbeFR_ControlF1            42    F1     84      —  57.29    57.29      57.29     57.95
+A011_whisperProbeFR/A011_whisperProbeFR_ControlF2            42    F2     84      —  78.12    78.12      78.12     75.95
+A011_whisperProbeFR/A011_whisperProbeFR_ControlF3            42    F3     84      —  76.04    76.04      76.04     74.97
+A011_whisperProbeFR/A011_whisperProbeFR_WhisperF1            42    F1     84      —  86.46    86.46      86.46     85.70
+A011_whisperProbeFR/A011_whisperProbeFR_WhisperF2            42    F2     84      —  90.63    90.63      90.63     90.04
+A011_whisperProbeFR/A011_whisperProbeFR_WhisperF3            42    F3     84      —  88.54    88.54      88.54     86.69
+A011_whisperProbeFR_f45/A011_whisperProbeFR_f45_ControlF4    42    F4     84      —  43.75    43.75      43.75     43.56
+A011_whisperProbeFR_f45/A011_whisperProbeFR_f45_ControlF5    42    F5     84      —  64.58    64.58      64.58     59.81
+A011_whisperProbeFR_f45/A011_whisperProbeFR_f45_WhisperF4    42    F4     84      —  68.75    68.75      68.75     69.26
+A011_whisperProbeFR_f45/A011_whisperProbeFR_f45_WhisperF5    42    F5     84      —  72.92    72.92      72.92     68.77
+B001_ftbase/B001_ftbase_FTs42                                42  S1F1    565  70.65  64.58    67.62      69.89         —
+B001_ftbase/B001_ftbase_FTs43                                43  S1F1    565  71.07  65.62    68.35      70.72         —
+B001_ftbase/B001_ftbase_FTs44                                44  S1F1    565  67.21  68.75    67.98      68.03         —
+B002_mtkd/B002_mtkd_MTKDs42                                  42  S1F1    565  69.79  66.67    68.23      69.97         —
+B002_mtkd/B002_mtkd_MTKDs43                                  43  S1F1    565  69.40  65.62    67.51      69.53         —
+B002_mtkd/B002_mtkd_MTKDs44                                  44  S1F1    565  69.49  68.75    69.12      70.00         —
+B003_lambda05/B003_lambda05_MTKDs42                          42  S1F1    565  70.26  66.67    68.46      70.14         —
+B004_balMTKD/B004_balMTKD_MTKDs42                            42  S1F1    565  70.94  61.46    66.20      69.73         —
+B005_balFT/B005_balFT_FTs42                                  42  S1F1    565  70.78  61.46    66.12      69.37         —
+B006_confidence/B006_confidence_MTKDs42                      42  S1F1    565  69.94  64.58    67.26      69.29         —
+B007_uniform/B007_uniform_MTKDs42                            42  S1F1    565  69.10  65.63    67.36      68.92         —
+B008_w2vL3/B008_w2vL3_MTKDs42                                42  S1F1    565  66.88  62.50    64.69      67.27         —
+B009_w2vL3FT/B009_w2vL3FT_FTs42                              42  S1F1    565  66.27  61.46    63.86      66.59         —
+B010_lr1e4/B010_lr1e4_MTKDs42                                42  S1F1    565  72.36  67.71    70.03      71.99         —
+B010c_lr1e4/B010c_lr1e4_MTKDs43                              43  S1F1    565  69.92  66.67    68.29      69.79         —
+B010c_lr1e4/B010c_lr1e4_MTKDs44                              44  S1F1    565  68.63  68.75    68.69      69.33         —
+B011_lr1e4FT/B011_lr1e4FT_FTs42                              42  S1F1    565  69.52  66.67    68.10      69.17         —
+B011c_lr1e4FT/B011c_lr1e4FT_FTs43                            43  S1F1    565  70.42  65.62    68.02      69.98         —
+B011c_lr1e4FT/B011c_lr1e4FT_FTs44                            44  S1F1    565  67.04  68.75    67.90      67.55         —
+B013_oofLR/B013_oofLR_MTKDs42                                42  S1F1    565  70.04  64.58    67.31      68.99         —
+B013_oofLR/B013_oofLR_MTKDs43                                43  S1F1    565  70.24  65.62    67.93      69.75         —
+B013_oofLR/B013_oofLR_MTKDs44                                44  S1F1    565  70.60  63.54    67.07      69.81         —
+B014_kdEN/B014_kdEN_MTKDs42F1                                42  S1F1    565  71.61  64.58    68.10      70.93     71.22
+B014_kdEN/B014_kdEN_MTKDs42F2                                42  S2F2    606  60.10  76.04    68.07      62.93     63.14
+B014_kdEN/B014_kdEN_MTKDs42F3                                42  S3F3    612  62.25  81.25    71.75      65.86     65.47
+B014_kdEN/B014_kdEN_MTKDs43F1                                43  S1F1    565  70.54  65.63    68.08      70.74     70.72
+B014_kdEN/B014_kdEN_MTKDs43F2                                43  S2F2    606  62.81  68.75    65.78      64.11     62.83
+B014_kdEN/B014_kdEN_MTKDs43F3                                43  S3F3    612  60.83  88.54    74.69      65.19     65.42
+B014b_f45/B014b_f45_FTF4                                     42  S4F4    674  67.08  62.50    64.79      67.81     66.72
+B014b_f45/B014b_f45_FTF5                                     42  S5F5    612  70.37  69.79    70.08      68.61     67.95
+B014b_f45/B014b_f45_KDENF4                                   42  S4F4    674  68.28  58.33    63.31      68.18     66.79
+B014b_f45/B014b_f45_KDENF5                                   42  S5F5    612  70.82  65.62    68.22      68.30     67.44
+B014b_f45/B014b_f45_MTKDF4                                   42  S4F4    674  69.26  61.46    65.36      69.45     67.58
+B014b_f45/B014b_f45_MTKDF5                                   42  S5F5    612  70.46  69.79    70.12      68.86     68.01
+B015_f45s43/B015_f45s43_FTF4                                 43  S4F4    674  69.22  60.42    64.82      69.81     68.62
+B015_f45s43/B015_f45s43_FTF5                                 43  S5F5    612  66.41  68.75    67.58      64.95     63.58
+B015_f45s43/B015_f45s43_GATEs43F4                            43  S4F4    674  66.70  65.62    66.16      68.33     68.21
+B015_f45s43/B015_f45s43_GATEs43F5                            43  S5F5    612  67.13  69.79    68.46      65.72     64.39
+B015_f45s43/B015_f45s43_KDENF4                               43  S4F4    674  66.87  62.50    64.68      68.36     68.35
+B015_f45s43/B015_f45s43_KDENF5                               43  S5F5    612  66.64  65.62    66.13      64.75     63.87
+B015_f45s43/B015_f45s43_MTKDF4                               43  S4F4    674  66.60  65.62    66.11      68.55     68.64
+B015_f45s43/B015_f45s43_MTKDF5                               43  S5F5    612  61.18  75.00    68.09      61.79     60.91
+B015_gate/B015_gate_GATEs42F1                                42  S1F1    565  71.24  64.58    67.91      70.33     70.93
+B015_gate/B015_gate_GATEs42F2                                42  S2F2    606  60.94  71.88    66.41      63.13     63.04
+B015_gate/B015_gate_GATEs42F3                                42  S3F3    612  63.03  81.25    72.14      66.45     66.12
+B015_gate/B015_gate_GATEs42F4                                42  S4F4    674  68.66  60.42    64.54      68.79     67.33
+B015_gate/B015_gate_GATEs42F5                                42  S5F5    612  70.00  69.79    69.90      68.40     67.36
+B015_gate/B015_gate_GATEs43F1                                43  S1F1    565  70.24  63.54    66.89      69.93     70.58
+B015_gate/B015_gate_GATEs43F2                                43  S2F2    606  58.97  66.67    62.82      60.71     58.86
+B015_gate/B015_gate_GATEs43F3                                43  S3F3    612  65.77  81.25    73.51      69.18     69.35
+B016_lastFR/B016_lastFR_FTs44F2                              44  S2F2    606  58.89  80.21    69.55      61.97     61.40
+B016_lastFR/B016_lastFR_LASTs42F2                            42  S2F2    606  61.95  79.17    70.56      64.95     64.74
+B016_lastFR/B016_lastFR_LASTs42F3                            42  S3F3    612  60.70  81.25    70.97      64.17     64.35
+B016_lastFR/B016_lastFR_LASTs43F2                            43  S2F2    606  62.00  72.92    67.46      64.24     63.28
+B016_lastFR/B016_lastFR_LASTs43F3                            43  S3F3    612  59.22  89.58    74.40      64.30     64.23
+B016_lastFR/B016_lastFR_LASTs44F2                            44  S2F2    606  59.03  79.17    69.10      62.09     60.69
+B016_lastFR/B016_lastFR_LASTs44F3                            44  S3F3    612  59.29  82.29    70.79      63.43     63.22
+B016_lastFR/B016_lastFR_MTKDs44F2                            44  S2F2    606  58.40  80.21    69.30      61.69     60.23
+B017_mix_s42/B017_mix_s42_MIXFTs42F1                         42  S1F1    565  67.39  66.67    67.03      68.35     69.67
+B017_mix_s42/B017_mix_s42_MIXFTs42F2                         42  S2F2    606  61.48  76.04    68.76      63.66     61.75
+B017_mix_s42/B017_mix_s42_MIXFTs42F3                         42  S3F3    612  64.06  84.38    74.22      67.87     66.68
+B017_mix_s42/B017_mix_s42_MIXMTKDs42F1                       42  S1F1    565  69.65  58.33    63.99      68.67     68.41
+B017_mix_s42/B017_mix_s42_MIXMTKDs42F2                       42  S2F2    606  59.74  60.42    60.08      60.12     57.46
+B017_mix_s42/B017_mix_s42_MIXMTKDs42F3                       42  S3F3    612  65.79  70.83    68.31      67.41     67.20
+B018_mixFT/B018_mixFT_MIXFTs42F4                             42  S4F4    674  66.83  53.12    59.98      66.80     64.49
+B018_mixFT/B018_mixFT_MIXFTs42F5                             42  S5F5    612  66.99  69.79    68.39      65.84     63.79
+B018_mixFT/B018_mixFT_MIXFTs43F1                             43  S1F1    565  71.07  59.38    65.22      69.79     70.56
+B018_mixFT/B018_mixFT_MIXFTs43F2                             43  S2F2    606  60.35  77.08    68.71      62.61     60.45
+B018_mixFT/B018_mixFT_MIXFTs43F3                             43  S3F3    612  58.29  82.29    70.29      62.60     62.25
+B018_mixFT/B018_mixFT_MIXFTs43F4                             43  S4F4    674  63.86  61.46    62.66      65.91     66.60
+B018_mixFT/B018_mixFT_MIXFTs43F5                             43  S5F5    612  66.45  69.79    68.12      65.91     65.84
+B019_lastFR5/B019_lastFR5_LASTs42F1                          42  S1F1    565  72.12  63.54    67.83      70.86     71.33
+B019_lastFR5/B019_lastFR5_LASTs42F4                          42  S4F4    674  68.33  57.29    62.81      67.81     65.75
+B019_lastFR5/B019_lastFR5_LASTs42F5                          42  S5F5    612  69.72  71.88    70.80      68.64     67.75
+B019_lastFR5/B019_lastFR5_LASTs43F1                          43  S1F1    565  70.23  63.54    66.89      69.77     70.27
+B019_lastFR5/B019_lastFR5_LASTs43F4                          43  S4F4    674  67.36  65.62    66.49      69.03     68.84
+B019_lastFR5/B019_lastFR5_LASTs43F5                          43  S5F5    612  62.63  76.04    69.33      63.11     61.90
+B020_L1/B020_L1_L1FTs42F1                                    42  S1F1    565  67.17  58.33    62.75      66.94     67.18
+B020_L1/B020_L1_L1FTs42F2                                    42  S2F2    606  58.08  62.50    60.29      59.14     57.60
+B020_L1/B020_L1_L1FTs42F3                                    42  S3F3    612  61.64  71.88    66.76      64.23     63.88
+B020_L1/B020_L1_L1FTs42F4                                    42  S4F4    674  66.56  47.92    57.24      65.91     63.93
+B020_L1/B020_L1_L1FTs42F5                                    42  S5F5    612  69.27  70.83    70.05      67.80     66.29
+B020_L1/B020_L1_L1MTKDs42F1                                  42  S1F1    565  67.03  56.25    61.64      66.66     66.54
+B020_L1/B020_L1_L1MTKDs42F2                                  42  S2F2    606  59.55  55.21    57.38      59.04     57.28
+B020_L1/B020_L1_L1MTKDs42F3                                  42  S3F3    612  58.87  72.92    65.89      62.09     61.20
+B020_L1/B020_L1_L1MTKDs42F4                                  42  S4F4    674  68.37  47.92    58.14      67.20     63.82
+B020_L1/B020_L1_L1MTKDs42F5                                  42  S5F5    612  70.89  73.96    72.42      69.79     68.34
+B021_transferFR/B021_transferFR_TFRHs42F1                    42  S1F1    565  71.04  63.54    67.29      70.47     71.46
+B021_transferFR/B021_transferFR_TFRHs42F2                    42  S2F2    606  61.67  83.33    72.50      64.74     63.54
+B021_transferFR/B021_transferFR_TFRHs42F3                    42  S3F3    612  62.17  84.38    73.27      65.59     65.15
+B021_transferFR/B021_transferFR_TFRHs42F4                    42  S4F4    674  68.85  57.29    63.07      68.58     67.61
+B021_transferFR/B021_transferFR_TFRHs42F5                    42  S5F5    612  66.07  70.83    68.45      65.20     63.56
+B021_transferFR/B021_transferFR_TFRs42F1                     42  S1F1    565  71.87  63.54    67.70      71.28     72.29
+B021_transferFR/B021_transferFR_TFRs42F2                     42  S2F2    606  60.89  83.33    72.11      63.97     62.49
+B021_transferFR/B021_transferFR_TFRs42F3                     42  S3F3    612  62.10  82.29    72.19      65.38     64.62
+B021_transferFR/B021_transferFR_TFRs42F4                     42  S4F4    674  68.22  60.42    64.32      68.53     68.19
+B021_transferFR/B021_transferFR_TFRs42F5                     42  S5F5    612  66.54  71.88    69.21      65.82     64.05
+C001_mfccFT/C001_mfccFT_FTs42                                42  S1F1    565  55.39  51.04    53.22      54.27         —
+C001_mfccFT/C001_mfccFT_FTs43                                43  S1F1    565  53.32  55.21    54.26      51.80         —
+C001_mfccFT/C001_mfccFT_FTs44                                44  S1F1    565  53.57  59.38    56.47      53.54         —
+C002_mfccMTKD/C002_mfccMTKD_MTKDs42                          42  S1F1    565  55.42  53.12    54.27      54.50         —
+C002_mfccMTKD/C002_mfccMTKD_MTKDs43                          43  S1F1    565  59.54  48.96    54.25      57.22         —
+C002_mfccMTKD/C002_mfccMTKD_MTKDs44                          44  S1F1    565  55.81  50.00    52.90      54.13         —
+D002_FT3f/D002_FT3f_FTF1                                     42  S1F1    565  69.97  65.62    67.80      70.01     71.10
+D002_FT3f/D002_FT3f_FTF2                                     42  S2F2    606  60.62  78.12    69.37      63.57     63.34
+D002_FT3f/D002_FT3f_FTF3                                     42  S3F3    612  61.97  77.08    69.52      64.80     63.50
+D002_MTKD3f/D002_MTKD3f_MTKDF1                               42  S1F1    565  70.12  63.54    66.83      69.10     70.53
+D002_MTKD3f/D002_MTKD3f_MTKDF2                               42  S2F2    606  60.64  69.79    65.22      62.71     62.55
+D002_MTKD3f/D002_MTKD3f_MTKDF3                               42  S3F3    612  62.11  82.29    72.20      65.47     64.18
+D002s43/D002s43_FTF1                                         43  S1F1    565  70.42  64.58    67.50      70.15     70.41
+D002s43/D002s43_FTF2                                         43  S2F2    606  61.52  71.88    66.70      63.34     61.78
+D002s43/D002s43_FTF3                                         43  S3F3    612  66.77  86.46    76.62      70.16     68.75
+D002s43/D002s43_MTKDF1                                       43  S1F1    565  69.89  64.58    67.24      69.97     70.67
+D002s43/D002s43_MTKDF2                                       43  S2F2    606  60.85  65.62    63.24      62.18     60.58
+D002s43/D002s43_MTKDF3                                       43  S3F3    612  63.50  86.46    74.98      67.69     67.07
+S000_smoke/S000_smoke                                        42    S1    481  59.38      —    59.38      59.38         —
