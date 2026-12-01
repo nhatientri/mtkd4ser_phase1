@@ -771,4 +771,11 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
 - **Outcome (five dev folds, one seed):** block 6 averaged 63.50% UR vs 58.94% for block 12, **+4.56 points**, and improved all five folds (+2.36 to +6.58). Whisper (73.55%) still led block 6 by 10.05 points. [Report](a011_block6_report.txt)
 - **Decision:** Keep as a finding about the frozen-probe control. The A011 Whisper gap is partly a layer-choice effect but most of it remains. No fine-tuned teacher changes.
 
+### A012_sharedWhisper – one bilingual head vs two specialist heads on frozen Whisper (recorded 2026-12-01, after the run; plan in `recognition_hypotheses.txt`)
+
+- **Change:** Frozen Whisper-medium features (mean + std pooling, 2048-d, 20 s cap) are cached once per clip. Training-only `StandardScaler` and logistic regression (C = 0.1) are fit on each fold's train speakers. Arms: two specialist heads routed by known corpus language, one pooled head, the pooled head with equal per-language loss weight, and a pooled head on the mean half of the features only. Five speaker-held-out dev folds. Kernel `A012_sharedWhisper` packs `b305262`.
+- **Question:** Does Whisper's A011 advantage survive one classifier shared across languages, as a single-model bilingual teacher would need? No numeric prediction was written down.
+- **Outcome (dev UR, five folds):** specialists 72.62% (EN 69.62, FR 75.62) and pooled 69.01% (EN 69.48, FR 68.54): pooled **−3.61 points** [−6.64, −0.75], almost all on French. Equal language loss recovered +1.12 [−0.44, +2.85], and mean-only pooling +2.06 [−1.09, +5.04]. [Report](shared_whisper_report.txt)
+- **Decision:** Use per-language Whisper heads as teachers (B024). The specialist advantage relies on known-language routing. A learned router was not tested.
+
 ## Needs human
