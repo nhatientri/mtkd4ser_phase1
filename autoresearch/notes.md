@@ -778,4 +778,11 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
 - **Outcome (dev UR, five folds):** specialists 72.62% (EN 69.62, FR 75.62) and pooled 69.01% (EN 69.48, FR 68.54): pooled **−3.61 points** [−6.64, −0.75], almost all on French. Equal language loss recovered +1.12 [−0.44, +2.85], and mean-only pooling +2.06 [−1.09, +5.04]. [Report](shared_whisper_report.txt)
 - **Decision:** Use per-language Whisper heads as teachers (B024). The specialist advantage relies on known-language routing. A learned router was not tested.
 
+### B023_ema – exponential weight averaging of the DistilHuBERT student (recorded 2026-12-01; gate set beforehand in `recognition_hypotheses.txt`)
+
+- **Change:** B022 label-only recipe (archived `72cb095`, 10 epochs, seed 42, S1F1–S3F3, dev only). An `AveragedModel` with EMA decay 0.995 follows the same trajectory, and raw and EMA weights are both evaluated after every epoch.
+- **Gate:** Advance at ≥ +0.75 points mean dev UR and improvement on at least 2 of 3 folds.
+- **Outcome:** 69.08% → 69.71%, **+0.63** [−1.51, +3.28], improved 2/3 folds (+0.86, −0.88, +1.90). EN +0.90 and FR +0.34. [Report](student_ema_report.txt)
+- **Decision:** Screen fail. Discard.
+
 ## Needs human
