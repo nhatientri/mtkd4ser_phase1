@@ -1,5 +1,5 @@
 MTKD4SER experiment results and rankings
-Reviewed December 1, 2026 (held-out table updated through B025)
+Reviewed December 2, 2026 (held-out table updated through B028; development through A013)
 
 UR is unweighted recall, the mean of the per-emotion recalls. Multilingual
 rankings use the mean of English and French UR, with equal weight for each
@@ -11,22 +11,42 @@ tested recipes. Small differences can reverse across folds and seeds.
 
 HELD-OUT STUDENT TESTS
 
-B022, B024 and B025, five paired folds and two seeds per fold, matched
+B022 and B024-B028, five paired folds and two seeds per fold, matched
 update counts. All students use DistilHuBERT.
 
-Rank  Training recipe           EN UR   FR UR   Mean UR  Delta vs labels only
-   1  Whisper KD + Oreau        64.45   65.52     64.98     +0.22 [-3.56, +3.64]
-   2  Human labels only         62.13   67.40     64.76     reference
-   3  Whisper KD (B024)         64.24   64.58     64.41     -0.35 [-3.49, +2.79]
-   4  Two routed specialists    62.14   66.35     64.24     -0.52 [-3.13, +1.69]
-   5  One bilingual teacher     63.26   64.27     63.77     -0.99 [-3.23, +1.14]
-   6  Human labels + Oreau      62.33   62.92     62.62     -2.14 [-4.26, +0.54]
+Rank  Training recipe                 EN UR   FR UR   Mean UR  Delta vs labels only
+   1  Whisper KD + Oreau (B025)       64.45   65.52     64.98     +0.22 [-3.56, +3.64]
+   2  Human labels only               62.13   67.40     64.76     reference
+   3  Whisper KD (B024)               64.24   64.58     64.41     -0.35 [-3.49, +2.79]
+   4  Two routed specialists (B022)   62.14   66.35     64.24     -0.52 [-3.13, +1.69]
+   5  One bilingual teacher (B022)    63.26   64.27     63.77     -0.99 [-3.23, +1.14]
+   6  Whisper KD, French only (B028)  62.07   65.10     63.59     -1.18 [-2.92, +0.41]
+   7  Human labels + Oreau (B025)     62.33   62.92     62.62     -2.14 [-4.26, +0.54]
+   8  Whisper KD, English only (B027) 63.66   60.42     62.04     -2.72 [-5.38, -0.37]
+   9  B027 + French feature KD (B026) 64.01   60.00     62.01     -2.76 [-5.66, +0.06]
 
-Whisper KD was the only recipe whose English gain over labels alone excluded
-zero: +2.12 [+1.03, +3.30] (B024) and +2.32 [+1.13, +3.48] with Oreau (B025).
+No recipe improved mean UR over labels alone with an interval excluding
+zero, so the top of the table is not resolved. English-only Whisper KD
+(B027) was significantly worse than labels alone on mean UR and on French
+(-6.98 [-12.09, -2.92]).
+
+Every recipe that distilled Whisper's English targets had an English gain
+over labels alone that excluded zero: +2.12 [+1.03, +3.30] (B024), +2.32
+[+1.13, +3.48] with Oreau (B025), +1.53 [+0.14, +2.85] English only (B027)
+and +1.88 [+0.95, +3.00] with French feature KD (B026). French-only KD
+(B028) changed English by -0.06 [-1.20, +0.96].
+
 Oreau with hard labels alone cost -4.48 [-8.02, -0.73] FR. With Whisper KD the
-French interaction was +5.42 [+0.73, +8.75]. No recipe's mean-UR interval
-excludes zero, so the top of the table is not resolved.
+French interaction was +5.42 [+0.73, +8.75].
+
+The B024/B027/B028 factorial: adding French KD on top of English KD raised
+French UR by +4.17 [+0.31, +7.92]; adding it without English KD changed
+French UR by -2.29 [-5.94, +0.83]. The French interaction was +6.46
+[+1.25, +11.67]. Both-language KD had the highest accuracy (63.67) and
+macro-F1 (63.87) of the four arms; labels alone had the highest mean UR.
+Matching Whisper's pooled features for French instead of its logits (B026)
+changed French UR by -0.42 [-2.60, +1.56] versus B027 and -4.58
+[-7.61, -1.15] versus B024.
 
 Specialists minus bilingual was +0.48 points [-0.89, +2.13] overall,
 -1.13 [-1.81, -0.38] EN and +2.08 [-0.42, +5.52] FR. Bilingual minus labels
@@ -49,15 +69,17 @@ Rank  Experiment    Change / corpus                          UR     Delta   Cont
    2  A011          Frozen Whisper-medium / English          73.55  +14.61  Frozen wav2vec2 block 12, 58.94; 5 folds, 1 seed; 95% CI [+11.10, +18.42]
    3  A003/A004     Fine-tuned WavLM Base Plus / French      84.72   +9.03  Fine-tuned wav2vec2 Base, 75.69; 1 fold, 3 seeds; seed-aware CI [+0.02, +17.74]
    4  A011 followup Frozen wav2vec2 block 6 / English        63.50   +4.56  Frozen wav2vec2 block 12, 58.94; all 5 folds improved; 1 seed
-   5  A002          Sum layers / English                     79.07   +0.12  A001 seed 42; 1 fold, 1 seed
-   6  A005          Double learning rate / English           77.49   -1.46  A001 seed 42; 1 fold, 1 seed
-   7  A007          Batch size 16 / English                  76.39   -2.56  A001 seed 42; 1 fold, 1 seed
-   8  A009          Fine-tuned WavLM Large / English         75.27   -2.69  A001 3-seed mean; 1 fold, 3 seeds; 95% CI [-6.08, +0.77]
-   9  A006          Heavier SpecAugment / English            75.90   -3.04  A001 seed 42; 1 fold, 1 seed
-  10  A002          Sum layers / French                      72.92   -3.12  A001 seed 42; 1 fold, 1 seed
-  11  A003          Fine-tuned WavLM Base Plus / English     74.33   -4.62  A001 seed 42; 1 fold, 1 seed
-  12  A008          Freeze four layers / English             71.83   -6.13  A001 3-seed mean; 1 fold, 1 candidate seed
-  13  A010          WavLM Large, lower LR / English          69.76   -8.20  A001 3-seed mean; 1 fold, 3 seeds; also -5.51 vs A009
+   5  A013          Joint CaFE+Oreau Whisper head / French   76.96   +1.33  CaFE-only frozen Whisper head, 75.62; 5 folds; CI [-0.67, +3.25]
+   6  A002          Sum layers / English                     79.07   +0.12  A001 seed 42; 1 fold, 1 seed
+   7  A005          Double learning rate / English           77.49   -1.46  A001 seed 42; 1 fold, 1 seed
+   8  A007          Batch size 16 / English                  76.39   -2.56  A001 seed 42; 1 fold, 1 seed
+   9  A009          Fine-tuned WavLM Large / English         75.27   -2.69  A001 3-seed mean; 1 fold, 3 seeds; 95% CI [-6.08, +0.77]
+  10  A006          Heavier SpecAugment / English            75.90   -3.04  A001 seed 42; 1 fold, 1 seed
+  11  A002          Sum layers / French                      72.92   -3.12  A001 seed 42; 1 fold, 1 seed
+  12  A012          One pooled Whisper head / EN+FR          69.01   -3.61  Two specialist Whisper heads, 72.62; 5 folds; CI [-6.64, -0.75]
+  13  A003          Fine-tuned WavLM Base Plus / English     74.33   -4.62  A001 seed 42; 1 fold, 1 seed
+  14  A008          Freeze four layers / English             71.83   -6.13  A001 3-seed mean; 1 fold, 1 candidate seed
+  15  A010          WavLM Large, lower LR / English          69.76   -8.20  A001 3-seed mean; 1 fold, 3 seeds; also -5.51 vs A009
 
 A001 wav2vec2 Base fine-tuning anchors were EN 77.96 and FR 75.69 over
 three seeds on fold 1. For five-fold frozen English probes, the absolute order
@@ -65,7 +87,9 @@ is Whisper-medium (73.55), wav2vec2 block 6 (63.50), block 12 (58.94).
 The strongest frozen probes used development data for checkpoint selection.
 Whisper's direct comparisons with the fine-tuned specialists on fold 1 were
 inconclusive (EN -2.87 points, FR +1.74). Its effect as a distillation teacher
-was unmeasured in the experiment records.
+was measured later on held-out test (B024-B028, held-out table above). A013's
+joint heads reached 94.90-95.17 Oreau speaker-out-of-fold UR, against 48.51
+for the CaFE-only head; strong Oreau transfer did not establish a CaFE gain.
 
 DEVELOPMENT RANKING — MULTILINGUAL STUDENT CHANGES
 
