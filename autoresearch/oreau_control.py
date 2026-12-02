@@ -49,36 +49,28 @@ def load_oreau():
     return Dataset.from_list(rows).cast_column("audio", Audio(sampling_rate=16000))
 
 
-def build_targets():
-    import argparse
+def frozen_whisper_embedder(device):
+    """
+    Return a cached A012-style Whisper-medium feature extractor. fp16 autocast only on CUDA (what
+    B025 used); CPU and MPS run fp32. embed.precision records which one ran.
+    """
+    import contextlib
     import io
-    import json
-    from pathlib import Path
 
     import numpy as np
     import soundfile
     import torch
     from datasets import Audio
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.preprocessing import StandardScaler
 
-    from mtkd4ser.data import cafe, iemocap
     from mtkd4ser.models import build_model
-    from mtkd4ser.utils import collate_fn, compute_metrics
-    from whisper_train_cache import load_oreau, split_digest
+    from mtkd4ser.utils import collate_fn
 
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--SAVE_DIR", type=Path, required=True)
-    parser.add_argument("--RUN_NAME", required=True)
-    parser.add_argument("--SKIP_TEST", type=int, choices=(1,), required=True)
-    parser.add_argument("--classifier-c", type=float, required=True)
-    cfg = parser.parse_args()
-    torch.manual_seed(42)
-    device = torch.device("cuda")
     model = build_model("probe:openai/whisper-medium", device=device).eval()
     model.model.classifier = torch.nn.Identity()
     model.requires_grad_(False)
     cache = {}
+    cuda = device.type == "cuda"
+    precision_ctx = (lambda: torch.autocast("cuda", dtype=torch.float16)) if cuda else contextlib.nullcontext
 
     @torch.inference_mode()
     def embed(split):
@@ -86,7 +78,7 @@ def build_targets():
 
         def flush():
             batch = collate_fn(list(pending.values()))
-            with torch.autocast("cuda", dtype=torch.float16):
+            with precision_ctx():
                 pooled = model(batch["input_values"].to(device), batch["attention_mask"].to(device))
             assert tuple(pooled.shape) == (len(pending), 2048)
             cache.update(zip(pending, pooled.float().cpu().numpy()))
@@ -107,6 +99,33 @@ def build_targets():
         if pending:
             flush()
         return np.stack([cache[key] for key in keys])
+
+    embed.precision = "fp16" if cuda else "fp32"
+    return embed
+
+
+def build_targets():
+    import argparse
+    import json
+    from pathlib import Path
+
+    import numpy as np
+    import torch
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.preprocessing import StandardScaler
+
+    from mtkd4ser.data import cafe, iemocap
+    from mtkd4ser.utils import compute_metrics
+    from whisper_train_cache import frozen_whisper_embedder, load_oreau, split_digest
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--SAVE_DIR", type=Path, required=True)
+    parser.add_argument("--RUN_NAME", required=True)
+    parser.add_argument("--SKIP_TEST", type=int, choices=(1,), required=True)
+    parser.add_argument("--classifier-c", type=float, required=True)
+    cfg = parser.parse_args()
+    torch.manual_seed(42)
+    embed = frozen_whisper_embedder(torch.device("cuda"))
 
     out = cfg.SAVE_DIR / "results"
     out.mkdir(parents=True, exist_ok=True)
@@ -214,8 +233,10 @@ def run_augmented_student():
             return super()._batch_to(batch)
 
         def _write_results(self, results):
-            assert len(self.extra_seen) == len(extra)
-            results["oreau"] = {"n": len(extra), "n_original": active["n_original"],
+            # an early stop can leave a few Oréau clips unsampled; record it instead of losing the run
+            if len(self.extra_seen) < len(extra):
+                print(f"[warn] only {len(self.extra_seen)}/{len(extra)} Oréau clips were sampled in training")
+            results["oreau"] = {"n": len(extra), "n_seen": len(self.extra_seen), "n_original": active["n_original"],
                                 "optimizer_steps": self.optimizer_steps,
                                 "digest": split_digest([extra])}
             super()._write_results(results)
@@ -230,7 +251,7 @@ def run_augmented_student():
 def build():
     original = [f"mtkd4ser-{b024.TEACHERS}"]
     b024.build_kernel(TARGETS, ["--classifier-c", "0.1"], "b305262", build_targets,
-                      attach=original, extra_helpers=(load_oreau,))
+                      attach=original, extra_helpers=(load_oreau, frozen_whisper_embedder))
     # One batch per seed and fold group distributes the 20 jobs across four sessions.
     for group, folds in BATCHES.items():
         for seed in b022.SEEDS:

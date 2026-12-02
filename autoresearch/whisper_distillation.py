@@ -30,7 +30,7 @@ def split_digest(splits):
     return digest.hexdigest()
 
 
-def run_student():
+def run_student(trainer_factory=None):
     import hashlib
     from pathlib import Path
 
@@ -59,6 +59,9 @@ def run_student():
     def verified_prepare(raw, *args, **kwargs):
         for split in ("train", "test"):
             assert split_digest([raw[split]]) == active[f"{split}_digest"].item(), split
+        # French train rows, for trainer factories that check per-fold French features against it
+        fr_rows = np.flatnonzero(active["languages"] == 2)
+        active["fr_train_digest"] = split_digest([raw["train"].select(fr_rows.tolist())])
         return original_prepare(raw, *args, **kwargs)
 
     def cache_logits(_paths, dataset, _device, _cfg):
@@ -81,7 +84,7 @@ def run_student():
     main.teacher_checkpoints = cached_teachers
     main.prepare_features = verified_prepare
     main.stack_teacher_logits = cache_logits
-    main.Trainer = RecordedTrainer
+    main.Trainer = RecordedTrainer if trainer_factory is None else trainer_factory(RecordedTrainer, active)
     main.main()
 
 
