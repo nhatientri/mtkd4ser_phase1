@@ -811,4 +811,104 @@ Remaining levers need more than a 15-min budget (stronger teachers, patient func
 - **Outcome (held-out test, mean EN / FR / equal-language UR):** labels 62.13 / 67.40 / 64.76, Whisper 64.24 / 64.58 / 64.41, labels + Oréau 62.33 / 62.92 / 62.62, Whisper + Oréau 64.45 / 65.52 / **64.98**. With labels, Oréau hurt French by **−4.48** [−8.02, −0.73] and lowered French UR on all five folds. With Whisper KD it changed French by +0.94 [−1.88, +3.96]. The French interaction was **+5.42** [+0.73, +8.75]. Whisper + Oréau vs labels: mean +0.22 [−3.56, +3.64], EN +2.32 [+1.13, +3.48], FR −1.88 [−8.33, +4.06]. [Report](oreau_control_report.txt)
 - **Decision:** Inconclusive on the primary mean. Whisper + Oréau is the highest observed bilingual mean, but no arm beats labels alone with an interval excluding zero. Adding Oréau's hard labels alone is harmful. Possible causes, untested: different labelling conventions from CaFE, and fewer CaFE clips seen per epoch. Teacher targets seem to buffer this. Untested next step: fit the French Whisper head on CaFE + Oréau.
 
+### B026_whisperFeatKD – distil frozen Whisper's pooled features instead of its four class scores (written 2026-12-01, before any code)
+
+- **Change (one):** Replace B024's logit KD term with a feature term. The student is trained with label CE + β · (1 − cos(P(h̄ₛ), z_W)). Here h̄ₛ is the student's masked mean of its last hidden layer (768-d). P is a linear 768→2048 projector, trained jointly and dropped at inference, so the deployed student is unchanged at 23.7M parameters. z_W is the frozen Whisper-medium pooled vector of the same clip: last encoder layer mean + std, 2048-d, 20 s cap, as in A011/A012. It is standardised with training-split statistics only. β = 1.0 is fixed in advance and not tuned. Everything else is B024's arm exactly: archive `72cb095`, five folds S1F1–S5F5, seeds 42/43, 10 FP32 epochs, the same update counts, and selection on dev mean language UR. The z_W vectors are exported once per fold by a `b305262` kernel, like `b024-whisper-targets`, and looked up through `idx` with the same audio/label digest checks. Only the new arm is trained. FT, existing MTKD and B024 are reused as paired controls.
+- **Observed:** Distillation helped only when the teacher couldn't memorise its training clips. Fine-tuned teachers repeat the labels on their train clips, and KD = FT (B015–B021, B022). B024's linear Whisper heads gave EN +2.12 [+1.03, +3.30] but FR −2.81 [−9.17, +2.81]. The French head, fit on 336 clips, scored 75.6% dev UR on average but only 61–62% on folds 4–5. The student's French fell most on S2F2 (81.25 → 66.67), although that fold's head scored 92.7% on dev, so dev scores on 84 clips don't reveal which French targets will hurt. Meanwhile, the frozen Whisper features themselves are 15–17 points above the frozen controls (A011).
+- **Mechanism:** With 4 classes, a teacher's softened scores carry at most 2 bits per clip, all filtered through a classifier fit to 8 French speakers. Regressing the 2048-d representation passes on what Whisper encodes about delivery directly, without the French head as a bottleneck. It also acts as a regulariser against the student fitting individual training speakers. Both effects should matter most for French.
+- **Prediction:**
+  - Primary contrast vs B024 (same teacher, logits → features), on equal-language mean test UR: **+1 to +3 points**, with the French gain larger than the English one.
+  - Vs labels only: mean +1 to +2, and EN ≥ +1.5 (keeping most of B024's English gain).
+  - Secondary (mechanism): on dev clips, cosine(P(h̄ₛ), z_W) is higher than in a label-only student given a projector fitted after training. The gap between train and dev UR is smaller for French than in the FT arm.
+- **Falsified if:** the paired mean vs B024 is ≤ 0, or French vs B024 is ≤ 0 while English drops more than 1 point. If the mean rises but the secondary cosine doesn't, the gain is not attributed to feature transfer.
+- **Detectable?:** Mostly not on the mean. With 5 folds × 2 seeds, paired mean intervals were about ±2.2 against MTKD and ±3.1 against FT (B024), and French about ±5–6. English intervals were about ±1.1–1.4, so an English change ≥ 1.5 is detectable. A mean effect under ~2.5 will probably be reported as unresolved. Adding a seed won't help much, because folds dominate the variance (D002, D004). Report the fold-by-fold contrasts and P(gain > 0) from `rigor.py`-style paired fold/seed bootstrap, as in B022/B024.
+- **Evidence – analogous:**
+  - [Multi-level KD for SER in noisy conditions (arXiv 2312.13556)](https://arxiv.org/pdf/2312.13556): a student matching several intermediate layers of a wav2vec 2.0 teacher improved SER. Setting: teacher on clean speech, distilled wav2vec 2.0 student on noisy speech. Similarity medium (feature-level, same model family as our student, but a noise-robustness goal and an English-only corpus).
+  - [Vesper (arXiv 2307.10757, IEEE TAFFC 2024)](https://arxiv.org/abs/2307.10757v2): a 4-layer student distilled from WavLM Large with emotion-guided masking beat WavLM Base on IEMOCAP. Similarity low–medium (pretraining-scale distillation on large emotion data, not task-time KD on 5k clips).
+  - [DQ-Whisper (arXiv 2305.10788)](https://arxiv.org/html/2305.10788v2): intermediate-layer distillation compresses Whisper for ASR. Similarity low (different task).
+  - The searches found no paper distilling Whisper features into a small SER student, so this setting is untested.
+- **Tried before:** No feature-level KD in this project. B024 used the same Whisper features, but only through 4-class logits. A012 showed that per-language heads beat a pooled head by 3.61, which is part of why the French head, not the features, looks like the bottleneck.
+- **Cost:** one target-export kernel (~15 min, like `b024-whisper-targets`) + one 10-run student arm (~170 wall-min on 2×T4, like B024).
+
+### B027, A013, and the French-only B026 contrast
+
+- **GPU venue:** Use Kaggle for future GPU runs. The user approved the
+  current local Metal A013 teacher screen as a one-time exception.
+- **B027:** Reuse B024's archived recipe, caches, language router, five
+  folds, and two seeds. Set `KD_TEACHERS=en` for the one new arm. The
+  primary contrast for the French supervision question is French test
+  UR versus B024. Report English UR, equal-language UR, and accuracy
+  against B024 and the matching human-label baseline.
+- **B027 outcome:** All ten Kaggle runs matched B024's cache, splits,
+  settings and updates, with only the French logit KD term disabled.
+  English-only scored 63.66% EN, 60.42% FR, 62.04% bilingual UR, and
+  62.93% clip accuracy. Against labels alone, EN rose +1.53 points
+  [+0.14, +2.85], FR fell −6.98 [−12.09, −2.92], and mean UR fell
+  −2.72 [−5.38, −0.37]. Against both-language Whisper KD the French
+  difference was −4.17 [−7.92, −0.31]. Removing French KD made French
+  performance worse in this recipe. Report: `whisper_english_only_report.txt`.
+- **A013:** Compare the CaFE-only French linear head with two joint
+  CaFE–Oréau heads, one unweighted and one with equal total loss weight
+  per corpus. Reuse the frozen A012 representation and C=0.1. Oréau uses
+  five fixed speaker-disjoint splits with four classes in each. Score all
+  heads on the same CaFE development clips and report Oréau out-of-fold
+  UR separately. The five Oréau fits per CaFE fold share its dev
+  speakers, so their scores do not count as independent CaFE folds.
+- **A013 local outcome:** CaFE-only, joint unweighted, and joint
+  equal-corpus loss scored 75.42%, 77.00%, and 76.92% on CaFE dev and
+  48.58%, 93.36%, and 94.06% on Oréau speaker-out-of-fold UR. The
+  unweighted CaFE effect was +1.58 points [−0.83, +4.17] with a
+  descriptive paired fold bootstrap. All three heads use the same Metal
+  feature extraction. The local CaFE-only control differs from the
+  archived CUDA control by one correct prediction on fold 4. Strong
+  Oréau transfer does not establish a gain for CaFE. Superseded by the
+  Kaggle run below: the local MPS run used fp16 autocast and is not
+  comparable, so its report was removed.
+- **A013 Kaggle outcome:** CUDA reproduced the historical CaFE-only
+  development scores on all five folds. CaFE-only, joint unweighted,
+  and joint equal-corpus loss scored 75.62%, 76.88%, and 76.96% on
+  CaFE dev, respectively, and 48.51%, 94.90%, and 95.17% on Oréau
+  speaker-out-of-fold UR. The equal-corpus CaFE change was +1.33
+  points [−0.67, +3.25], with gains in three folds, a tie in one, and
+  a decline in one. Report: `joint_french_teacher_report.txt`.
+- **B026 controlled contrast:** Keep B027's English KD and French CE.
+  Add a French-only cosine feature term at beta=1, averaged over the
+  whole batch, with a train-only projector dropped at inference. Use
+  standardized frozen Whisper features from the original CaFE training
+  rows only. Compare with B027 and B024 on their paired folds. The
+  primary question is whether the features improve French UR over
+  B027. B024 provides the French logit alternative. A positive result
+  would motivate testing a within-class shuffled-feature control.
+- **B026 outcome:** All ten matched Kaggle runs scored 64.01% EN,
+  60.00% FR, 62.01% bilingual UR, and 63.16% clip accuracy. Adding
+  French feature matching versus B027 changed French UR by −0.42
+  points [−2.60, +1.56] and bilingual UR by −0.03 [−0.87, +0.85].
+  French UR was −4.58 points [−7.61, −1.15] versus B024. This feature
+  recipe did not recover the French loss, so the planned shuffled-target
+  control is not needed to explain a gain. Report:
+  `whisper_french_features_report.txt`.
+
+### B028 — French-only Whisper logit distillation
+
+- Add the French-only cell to the B022/B024/B027 supervision factorial.
+  Train on Kaggle using B024's exact archive, rows, target cache, batch
+  order, updates, folds and seeds. Set `KD_TEACHERS=fr` so English clips
+  use full human-label CE. Evaluate equal-language test UR, English and
+  French UR, clip accuracy and macro-F1.
+- The main explanatory contrasts are French-only versus human labels,
+  both-language KD versus English-only, and the paired difference
+  between those effects. Report the bilingual mean against labels and
+  fold-level French effects. All choices were registered before B028
+  training or test scores.
+- All ten Kaggle runs completed with B024-matched fold/seed pairs,
+  cache fingerprints, settings and updates. French-only KD scored
+  62.07% EN UR, 65.10% FR UR, 63.59% bilingual UR, and 61.54% accuracy.
+  Against labels alone the French UR change was −2.29 points
+  [−5.94, +0.83], and the bilingual mean change was −1.18
+  [−2.92, +0.41]. Adding French KD when English KD was already active
+  raised French UR by +4.17 [+0.31, +7.92]. The French interaction was
+  +6.46 points [+1.25, +11.67]. Human labels had the highest bilingual
+  mean UR among the four arms. Both-language KD had the highest clip
+  accuracy and macro-F1. Report: `whisper_french_only_report.txt`.
+
 ## Needs human
