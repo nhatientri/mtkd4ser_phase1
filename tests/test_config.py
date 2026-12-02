@@ -21,6 +21,7 @@ OOF = {"en": ["en1.pth", "en2.pth"], "fr": ["fr.pth"]}
     (MTKD + ["--MIXUP", "1"], OOF, "MIXUP 1 does not support"),
     (["--PARADIGM", "KD", "--MIXUP", "1"], {"teacher": ["a.pth", "b.pth"]}, "MIXUP 1 does not support"),
     (MTKD + ["--TRANSFER_FR", "6", "--OOF_K", "2", "--OOF_FOLD", "1"], ONE, "OOF_K|TRANSFER_FR"),
+    (MTKD + ["--TRANSFER_FR", "6", "--BALANCE_LANG", "1"], ONE, "BALANCE_LANG"),
 ])
 def test_rejected(argv, t_ckpts, match):
     with pytest.raises(ValueError, match=match):

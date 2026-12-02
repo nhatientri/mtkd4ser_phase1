@@ -166,5 +166,9 @@ def validate_flags(cfg: Config, t_ckpts: dict[str, list[str]]) -> None:
         raise ValueError("--TEACHER_DEV_DIAG 1 does not support out-of-fold teacher lists")
     if cfg.TRANSFER_FR and ("fr" not in t_ckpts or cfg.MIXUP or cfg.KD_GATE != "none" or cfg.OOF_K):
         raise ValueError("--TRANSFER_FR needs an FR teacher and does not combine with --MIXUP, --KD_GATE or OOF_K")
+    if cfg.TRANSFER_FR and cfg.BALANCE_LANG:
+        # the sampler balances on language_id, so the unlabelled MLS clips would take most of FR's half
+        # of the samples and the labelled CaFE clips would be drawn far less often than without them
+        raise ValueError("--TRANSFER_FR does not combine with --BALANCE_LANG 1 (unlabelled clips would share FR's samples)")
     if cfg.MIXUP and t_ckpts and (oof_lists or cfg.KD_GATE != "none"):
         raise ValueError("--MIXUP 1 does not support out-of-fold teacher lists or --KD_GATE")

@@ -19,7 +19,7 @@ import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from .checkpoints import checkpoint_config
+from .checkpoints import checkpoint_config, checkpoint_model_config
 from .config import Config
 from .constants import LANG_ID_TO_KEY, LANG_IDS, NUM_CLASSES
 from .data import speaker_folds
@@ -100,6 +100,16 @@ def _ckpt_stamp(path: str) -> list[str]:
     return [os.path.abspath(path), str(st.st_size), str(int(st.st_mtime))]
 
 
+def _teacher_stamp(path: str, cfg: Config) -> list[str]:
+    """_ckpt_stamp, plus the fallback backbone for old checkpoints without model_config: those are rebuilt
+    from --TEACHER_BACKBONE, so a different flag gives different logits. Checkpoints that store their
+    architecture keep the plain stamp, so their existing cache files are still hit."""
+    stamp = _ckpt_stamp(path)
+    if not checkpoint_model_config(path):
+        stamp.append(f"fallback_backbone={cfg.TEACHER_BACKBONE}")
+    return stamp
+
+
 def _cache_path(cfg: Config, parts: list[str], prefix: str = "") -> str:
     """SAVE_DIR/teacher_cache/<prefix><sha1 of '|'.join(parts), 16 hex>.pt (the folder is created)."""
     cache_dir = os.path.join(cfg.SAVE_DIR, "teacher_cache")
@@ -121,7 +131,7 @@ def compute_teacher_logits(teacher_ckpt: str, dataset, device, cfg: Config) -> t
     Returns (logits[N, C] indexed by the dataset's `idx` column, seconds spent).
     Cached under SAVE_DIR/teacher_cache/, keyed by checkpoint file + dataset fingerprint.
     """
-    cache_path = _cache_path(cfg, [*_ckpt_stamp(teacher_ckpt), str(getattr(dataset, "_fingerprint", "")),
+    cache_path = _cache_path(cfg, [*_teacher_stamp(teacher_ckpt, cfg), str(getattr(dataset, "_fingerprint", "")),
                                    str(len(dataset))])
     if os.path.isfile(cache_path):
         print(f"[teacher] using cached logits {cache_path}")
@@ -170,7 +180,7 @@ def compute_oof_teacher_logits(teacher_ckpts: list[str], dataset, device, cfg: C
     by any of these teachers) are labelled by teacher 1. Cached like compute_teacher_logits.
     """
     k = len(teacher_ckpts)
-    stamps = [s for p in teacher_ckpts for s in _ckpt_stamp(p)]
+    stamps = [s for p in teacher_ckpts for s in _teacher_stamp(p, cfg)]
     cache_path = _cache_path(cfg, ["oof", *stamps, str(getattr(dataset, "_fingerprint", "")), str(len(dataset)),
                                    str(lang_id)], prefix="oof_")
     if os.path.isfile(cache_path):

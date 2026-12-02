@@ -28,6 +28,16 @@ def test_ckpt_stamp(tmp_path):
     assert teachers._ckpt_stamp(str(path)) == [os.path.abspath(path), "5", "1700000000"]
 
 
+def test_teacher_stamp_adds_fallback_backbone_only_without_model_config(tmp_path):
+    new, old = tmp_path / "new.pth", tmp_path / "old.pth"
+    torch.save({"model_state_dict": {}, "model_config": {"backbone": "b", "num_layers": None}}, new)
+    torch.save({"model_state_dict": {}}, old)
+    cfg = Config(TEACHER_BACKBONE="microsoft/wavlm-base-plus")
+    assert teachers._teacher_stamp(str(new), cfg) == teachers._ckpt_stamp(str(new))   # existing caches still hit
+    assert teachers._teacher_stamp(str(old), cfg) == [*teachers._ckpt_stamp(str(old)),
+                                                      "fallback_backbone=microsoft/wavlm-base-plus"]
+
+
 def test_stack_teacher_logits_order_and_oof_routing(monkeypatch):
     N, calls = 3, []
 

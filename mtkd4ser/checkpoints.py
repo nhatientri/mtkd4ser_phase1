@@ -21,9 +21,14 @@ def ensure_dir(path):
 # ---------------------------------------------------------------------------
 
 def checkpoint_payload(model, optimizer, scheduler, scaler, *, epoch, select_key, val, best,
-                       no_improve, is_best, config: dict) -> dict:
-    """Everything needed to rebuild the model (model_config) and to resume training."""
+                       no_improve, is_best, config: dict, history: list | None = None,
+                       train_sec: float = 0.0) -> dict:
+    """Everything needed to rebuild the model (model_config) and to resume training. history (per-epoch
+    metrics so far) and train_sec (training seconds used) let a resumed run keep its full history and
+    time budget; older checkpoints lack them and resume with an empty history."""
     return {
+        "history": list(history or []),
+        "train_sec": float(train_sec),
         "epoch": epoch,
         "model_state_dict": model.model.state_dict(),
         "model_config": model.model_config,
@@ -34,7 +39,9 @@ def checkpoint_payload(model, optimizer, scheduler, scaler, *, epoch, select_key
         "val_select": val[select_key],
         "val_ur": val["UR"],
         "best_select": best,
-        "best_ur": best,  # kept for older tooling
+        # Older tooling reads "best_ur" as the best SELECTION value (selection was always UR then).
+        # It equals best_select, which is UR_lang_mean for multilingual runs; it is not the best epoch's UR.
+        "best_ur": best,
         "epochs_no_improve": no_improve,
         "is_best": is_best,
         "config": config,
@@ -48,10 +55,19 @@ def load_checkpoint(path, device):
         return torch.load(path, map_location=device)
 
 
+def _peek(path) -> dict:
+    """The checkpoint dict, memory-mapped so the weights are not read."""
+    try:
+        return torch.load(path, map_location="cpu", mmap=True, weights_only=False)
+    except (TypeError, RuntimeError):  # torch < 2.1, or a legacy (non-zip) checkpoint file
+        return load_checkpoint(path, "cpu")
+
+
 def checkpoint_config(path) -> dict | None:
     """The training config stored in a checkpoint. Memory-mapped, so the weights are not read."""
-    try:
-        ckpt = torch.load(path, map_location="cpu", mmap=True, weights_only=False)
-    except (TypeError, RuntimeError):  # torch < 2.1, or a legacy (non-zip) checkpoint file
-        ckpt = load_checkpoint(path, "cpu")
-    return ckpt.get("config")
+    return _peek(path).get("config")
+
+
+def checkpoint_model_config(path) -> dict | None:
+    """The architecture stored in a checkpoint (None for old checkpoints, which fall back to a backbone flag)."""
+    return _peek(path).get("model_config")

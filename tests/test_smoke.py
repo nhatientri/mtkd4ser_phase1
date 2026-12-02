@@ -201,7 +201,23 @@ def test_pipeline_end_to_end(env):
     out = _run(env, "--PARADIGM", "FT", "--LANGUAGE", "FR", "--RUN_NAME", "budget_run",
                "--TIME_BUDGET_MIN", "0.0005", "--N_EPOCHS", "50", "--PATIENCE", "50")
     assert "Time budget of" in out
-    assert _results(env, "budget_run")["efficiency"]["epochs_run"] < 50
+    budget = _results(env, "budget_run")
+    assert budget["efficiency"]["epochs_run"] < 50
+    # resuming a run whose budget is used up trains nothing and keeps its history
+    out = _run(env, "--PARADIGM", "FT", "--LANGUAGE", "FR", "--RUN_NAME", "budget_run",
+               "--TIME_BUDGET_MIN", "0.0005", "--N_EPOCHS", "50", "--PATIENCE", "50", "--RESUME", "1")
+    assert "already used; no further training" in out
+    again = _results(env, "budget_run")
+    assert again["efficiency"]["epochs_run"] == budget["efficiency"]["epochs_run"]
+    assert again["history"] == budget["history"]
+
+    # resume continues the epoch history (checkpoints carry history and train_sec)
+    _run(env, "--PARADIGM", "FT", "--LANGUAGE", "FR", "--RUN_NAME", "resume_run", "--N_EPOCHS", "2",
+         "--PATIENCE", "50", "--SKIP_TEST", "1")
+    _run(env, "--PARADIGM", "FT", "--LANGUAGE", "FR", "--RUN_NAME", "resume_run", "--N_EPOCHS", "3",
+         "--PATIENCE", "50", "--SKIP_TEST", "1", "--RESUME", "1")
+    r = _results(env, "resume_run")
+    assert [h["epoch"] for h in r["history"]] == [1, 2, 3] and r["efficiency"]["epochs_run"] == 3
 
     # autoresearch mode: dev metrics + per-epoch history, the test split is never evaluated
     out = _run(env, "--PARADIGM", "FT", "--LANGUAGE", "FR", "--RUN_NAME", "skip_test_run",

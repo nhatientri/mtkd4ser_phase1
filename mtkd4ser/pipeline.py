@@ -98,6 +98,7 @@ class Trainer:
         # so runs with different batch sizes or backbones get the same compute and a full schedule.
         self.budget_sec = 60.0 * cfg.TIME_BUDGET_MIN
         self.train_sec = 0.0          # training time used by finished epochs (dev/test eval excluded)
+        self.history: list[dict] = []  # per-epoch train/dev metrics; saved in checkpoints and the results JSON
         self._epoch_t0 = None
         self.budget_exhausted = False
         if self.budget_sec > 0:
@@ -259,7 +260,8 @@ class Trainer:
     def _payload(self, epoch, val, best, no_improve, is_best):
         return checkpoint_payload(self.model, self.optimizer, self.scheduler, self.scaler,
                                   epoch=epoch, select_key=self.select_key, val=val, best=best,
-                                  no_improve=no_improve, is_best=is_best, config=self.cfg.to_dict())
+                                  no_improve=no_improve, is_best=is_best, config=self.cfg.to_dict(),
+                                  history=self.history, train_sec=self.train_sec)
 
     def _try_resume(self):
         cfg = self.cfg
@@ -280,8 +282,10 @@ class Trainer:
                     obj.load_state_dict(ckpt[key])
                 except Exception as e:
                     print(f"[warn] could not restore {key}: {e}")
-        if self.budget_sec > 0:
-            print("[warn] TIME_BUDGET_MIN with resume: the budget clock restarts from zero.")
+        self.history = list(ckpt.get("history", []))
+        self.train_sec = float(ckpt.get("train_sec", 0.0))
+        if self.budget_sec > 0 and "train_sec" not in ckpt:
+            print("[warn] TIME_BUDGET_MIN with resume from an old checkpoint: the budget clock restarts from zero.")
         start = int(ckpt.get("epoch", 0)) + 1
         best = float(ckpt.get("best_select", ckpt.get("best_ur", -1.0)))
         no_improve = int(ckpt.get("epochs_no_improve", 0))
@@ -293,12 +297,20 @@ class Trainer:
         cfg = self.cfg
         start_epoch, best, no_improve = self._try_resume()
         best_epoch = None
-        epoch_secs, epoch_samples, peak_mb = [], [], 0.0
-        history = []  # per-epoch train/dev metrics, saved in the results JSON
+        history = self.history  # restored by _try_resume, so a resumed run reports every epoch
+        epoch_secs = [h["sec"] for h in history]
+        epoch_samples = [h["train"]["n_samples"] for h in history]
+        peak_mb = 0.0
         print(f"[train] {self.name} | params total={self.model.num_parameters()/1e6:.1f}M "
               f"trainable={self.model.num_parameters(True)/1e6:.1f}M | select on dev {self.select_key}")
 
+        if self.budget_sec > 0 and self.train_sec >= self.budget_sec:
+            # a resumed run whose budget was already used up: train nothing, just re-score the best checkpoint
+            print(f"[resume] time budget of {cfg.TIME_BUDGET_MIN:g} min already used; no further training.")
+            self.budget_exhausted = True
         for epoch in range(start_epoch, cfg.N_EPOCHS + 1):
+            if self.budget_exhausted:
+                break
             if self.device.type == "cuda":
                 torch.cuda.reset_peak_memory_stats()
             sync(self.device)

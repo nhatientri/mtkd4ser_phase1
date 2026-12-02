@@ -27,7 +27,8 @@ def test_payload_roundtrip(tmp_path):
     scaler = torch.amp.GradScaler("cuda", enabled=False)
     payload = checkpoint_payload(model, opt, sched, scaler, epoch=3, select_key="UR_lang_mean",
                                  val={"UR": 0.5, "UR_lang_mean": 0.6}, best=0.6, no_improve=0,
-                                 is_best=True, config={"SEED": 42})
+                                 is_best=True, config={"SEED": 42},
+                                 history=[{"epoch": 3, "sec": 1.0}], train_sec=12.5)
     path = tmp_path / "c.pth"
     torch.save(payload, path)
     ckpt = load_checkpoint(str(path), "cpu")
@@ -36,6 +37,8 @@ def test_payload_roundtrip(tmp_path):
                 "scaler_state_dict", "epoch", "best_select", "best_ur", "epochs_no_improve"):
         assert key in ckpt
     assert ckpt["epoch"] == 3 and ckpt["val_select"] == 0.6 and ckpt["val_ur"] == 0.5
+    # resume restores the epoch history and the time-budget clock (pipeline.Trainer._try_resume)
+    assert ckpt["history"] == [{"epoch": 3, "sec": 1.0}] and ckpt["train_sec"] == 12.5
     model2 = _Tiny()
     model2.model.load_state_dict(ckpt["model_state_dict"])
     assert torch.equal(model2.model.weight, model.model.weight)
