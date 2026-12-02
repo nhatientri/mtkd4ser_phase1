@@ -188,19 +188,26 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Chrome extension
 
-The unpacked extension analyzes the audio of the selected Chrome tab. It shows a model estimate roughly every four seconds while speech is playing. The browser sends audio windows to a model server on this computer. The server processes them in memory.
+The unpacked extension analyzes the audio of the selected Chrome tab and shows a smoothed emotion estimate in a side panel next to the page. It updates about every 2 seconds and keeps a timeline that you can export as CSV or SRT. By default the model runs inside Chrome (onnxruntime-web), so audio never leaves the browser. A local Python server is available as an option in the panel. Design notes: [chrome-extension/DESIGN.md](chrome-extension/DESIGN.md).
 
-1. From the project folder, activate the Python environment and start the server:
+1. Prepare the model once. This calibrates the checkpoint on its own dev split and exports it to ONNX. It needs `pip install onnx onnxruntime onnxscript`:
 
    ```bash
    conda activate ser
-   python serve_extension.py
+   python export_extension_model.py --calibrate --onnx
    ```
 
-   The server uses the default multilingual checkpoint from [Emotion from a video](#emotion-from-a-video-inference). Use `--model /path/to/checkpoint.pth` to choose a different checkpoint. The first run may need to retrieve the matching backbone from Hugging Face.
+2. Copy the browser runtime into the extension (needs Node.js):
 
-2. In Chrome 116 or later, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the `chrome-extension` folder.
-3. Play a few seconds of clear English or French speech in a regular tab. Open **Speech Emotion** from the extensions menu and click **Start analysis**.
-4. Reopen the popup to check the latest estimate or click **Stop analysis**. Closing the captured tab also ends capture.
+   ```bash
+   cd chrome-extension
+   npm install --no-save onnxruntime-web@1.31.1 && npm run vendor
+   ```
 
-The model was trained on labeled English and French speech. Treat estimates on music, mixed audio, and everyday conversation as exploratory.
+3. In Chrome 116 or later, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the `chrome-extension` folder. After pulling or editing the extension's files, press the reload arrow on its card there. Chrome doesn't pick up a changed manifest (permissions, the keyboard shortcut, how the toolbar click works) until you do.
+4. Play a few seconds of clear English or French speech in a regular tab. Click the **Speech Emotion** toolbar button on that tab, or press **Option+Shift+E** (Alt+Shift+E on Windows/Linux), to open the side panel. Then click **Start analysis**.
+5. The first estimate arrives after about 6 seconds of audio plus model processing time. The panel identifies the captured tab, and analysis stays with that tab when you switch tabs. Click **Stop analysis** to end. Closing the captured tab also ends capture. The timeline stays available for export until the next start. Its times are seconds since Start, not the video's own time.
+
+Before relying on it, run the manual acceptance check in [chrome-extension/EVALUATION.md](chrome-extension/EVALUATION.md). To use another checkpoint without exporting it, choose **Local Python server** under **Model runs** and start `python serve_extension.py --model /path/to/checkpoint.pth` (add `--extension-id <id from chrome://extensions>` to accept only this extension). Developer check of the in-browser model: open `chrome-extension://<extension id>/selftest.html`.
+
+The model was trained on acted English and French speech. On held-out tests it gets about 65% unweighted recall across four classes, and real web audio will usually do worse. Treat estimates on music, mixed audio, and everyday conversation as exploratory.

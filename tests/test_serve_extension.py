@@ -12,13 +12,16 @@ import serve_extension as srv
 ORIGIN = "chrome-extension://" + "a" * 32
 
 
+PROBS = [0.1, 0.2, 0.6, 0.1]  # constants.LABELS order: anger, happiness, neutral, sadness
+
+
 class StubPredictor:
     def __init__(self):
         self.calls = []
 
-    def predict(self, audio, segments):
-        self.calls.append((audio, segments))
-        return {"overall": {"emotion": "neutral", "probs": {"neutral": 1.0}}}
+    def probabilities(self, clips):
+        self.calls.append(clips)
+        return np.tile(PROBS, (len(clips), 1))
 
 
 @pytest.fixture
@@ -55,7 +58,9 @@ def post_headers(rate, **extra):
 def test_health_and_cors(server):
     httpd, _ = server
     response, payload = request(httpd, "GET", "/health", headers={"Origin": ORIGIN})
-    assert response.status == 200 and payload == {"ready": True}
+    assert response.status == 200 and payload["ready"] is True
+    assert payload["labels"] == ["anger", "happiness", "neutral", "sadness"]
+    assert payload["temperature"] == 1.0 and payload["threshold"] == 0.0 and payload["calibrated"] is False
     assert response.getheader("Access-Control-Allow-Origin") == ORIGIN
     response, _ = request(httpd, "OPTIONS", "/predict", headers={"Origin": ORIGIN})
     assert response.status == 204
@@ -73,6 +78,23 @@ def test_rejects_web_origins_and_missing_client_header(server):
     response, _ = request(httpd, "POST", "/predict", body, post_headers(16_000, Origin="https://example.com"))
     assert response.status == 403
     assert predictor.calls == []
+
+
+def test_predict_requires_an_origin_and_pinned_extension_id(server):
+    httpd, predictor = server
+    headers = post_headers(16_000)
+    del headers["Origin"]
+    response, _ = request(httpd, "POST", "/predict", pcm(1, 16_000, 0.3), headers)
+    assert response.status == 403
+    response, _ = request(httpd, "GET", "/health")  # a local health check without Origin is fine
+    assert response.status == 200
+    httpd.extension_id = "b" * 32
+    response, _ = request(httpd, "POST", "/predict", pcm(1, 16_000, 0.3), post_headers(16_000))
+    assert response.status == 403 and response.getheader("Access-Control-Allow-Origin") is None
+    response, _ = request(httpd, "POST", "/predict", pcm(4, 16_000, 0.3),
+                          post_headers(16_000, Origin="chrome-extension://" + "b" * 32))
+    assert response.status == 200
+    assert len(predictor.calls) == 1
 
 
 @pytest.mark.parametrize("rate, seconds", [(4_000, 1), (16_000, srv.MAX_SECONDS + 1)])
@@ -93,10 +115,29 @@ def test_wrong_content_type(server):
 def test_predicts_resampled_speech_and_skips_silence(server):
     httpd, predictor = server
     response, payload = request(httpd, "POST", "/predict", pcm(4, 48_000, 0.4), post_headers(48_000))
-    assert response.status == 200 and payload == {"emotion": "neutral", "probs": {"neutral": 1.0}}
-    (audio, segments), = predictor.calls
-    assert audio.dtype == np.float32 or audio.dtype == np.float64
-    assert len(audio) == 4 * srv.SAMPLING_RATE and segments
+    assert response.status == 200 and payload["emotion"] == "neutral"
+    assert payload["probs"] == {"anger": 0.1, "happiness": 0.2, "neutral": 0.6, "sadness": 0.1}
+    assert np.allclose(np.exp(payload["log_probs"]), PROBS)
+    clips, = predictor.calls
+    assert sum(len(c) for c in clips) == 4 * srv.SAMPLING_RATE  # a 4 s window is one whole segment
     response, payload = request(httpd, "POST", "/predict", bytes(2 * 16_000), post_headers(16_000))
-    assert response.status == 200 and payload == {"emotion": None, "probs": {}}
+    assert response.status == 200 and payload == {"emotion": None, "probs": {}, "log_probs": None}
     assert len(predictor.calls) == 1
+
+
+def test_health_reports_model_and_calibration(tmp_path):
+    meta = tmp_path / "m_meta.json"
+    meta.write_text(json.dumps({"temperature": 1.7, "threshold": 0.42}))
+    calibration = srv.load_calibration(meta)
+    assert calibration == {"temperature": 1.7, "threshold": 0.42, "calibrated": True}
+    assert srv.load_calibration(tmp_path / "missing.json")["calibrated"] is False
+    httpd = srv.PredictionServer((srv.HOST, 0), StubPredictor(), {"checkpoint": "m.pth"}, calibration)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        response, payload = request(httpd, "GET", "/health", headers={"Origin": ORIGIN})
+        assert response.status == 200
+        assert payload["model"] == {"checkpoint": "m.pth"} and payload["temperature"] == 1.7
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
