@@ -31,7 +31,7 @@ import warnings
 
 import torch
 
-from mtkd4ser.config import parse_args, run_name
+from mtkd4ser.config import parse_args, run_name, validate_flags
 from mtkd4ser.data import add_transfer_fr, load_task_dataset, oof_train_split, prepare_features
 from mtkd4ser.distill import make_router
 from mtkd4ser.models import build_model, load_model_from_checkpoint, load_teacher
@@ -55,10 +55,7 @@ def main():
 
     # teachers are resolved and fold-checked before any audio is decoded, so mistakes fail fast
     t_ckpts = teacher_checkpoints(cfg) if cfg.TRAINING else {}
-    if cfg.TEACHER_DEV_DIAG and any(len(p) > 1 for p in t_ckpts.values()):
-        # out-of-fold teachers are split by train speaker; dev has 1–2 speakers, so there is no
-        # single teacher per dev clip to report on
-        raise ValueError("--TEACHER_DEV_DIAG 1 does not support out-of-fold teacher lists")
+    validate_flags(cfg, t_ckpts)        # invalid flag combinations also fail before decoding
 
     # ------------------------------------------------------------------ data
     raw = load_task_dataset(cfg.LINGUALITY, cfg.LANGUAGE, cfg.SESSION, cfg.CAFE_FOLD, hf_repo)
@@ -67,8 +64,6 @@ def main():
     if cfg.OOF_K and cfg.TRAINING:
         splits["train"] = oof_train_split(splits["train"], cfg.OOF_K, cfg.OOF_FOLD)
     if cfg.TRANSFER_FR and cfg.TRAINING:      # B021: unlabelled French segments, labelled by the teachers
-        if not t_ckpts or "fr" not in t_ckpts or cfg.MIXUP or cfg.KD_GATE != "none" or cfg.OOF_K:
-            raise ValueError("--TRANSFER_FR needs an FR teacher and does not combine with --MIXUP, --KD_GATE or OOF_K")
         splits["train"] = add_transfer_fr(splits["train"], cfg.TRANSFER_FR, cfg.TRANSFER_SEG_SEC, cfg.MAX_DURATION)
         print(f"train + {cfg.TRANSFER_FR} unlabelled MLS French segments = {len(splits['train'])} clips")
 
@@ -97,8 +92,6 @@ def main():
     model = build_model(cfg.BACKBONE, cfg.NUM_LAYERS or None, device)
     live = None
     if cfg.MIXUP and t_ckpts:   # B017: teachers run online on the mixed audio
-        if any(len(p) > 1 for p in t_ckpts.values()) or cfg.KD_GATE != "none":
-            raise ValueError("--MIXUP 1 does not support out-of-fold teacher lists or --KD_GATE")
         cuda = list(range(torch.cuda.device_count())) if torch.cuda.is_available() else []
         with torch.random.fork_rng(devices=cuda):        # loading teachers must not shift the student's RNG
             live = [load_teacher(p[0], device, cfg.TEACHER_BACKBONE) for p in t_ckpts.values()]

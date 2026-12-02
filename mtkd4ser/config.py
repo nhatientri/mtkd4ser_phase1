@@ -145,3 +145,26 @@ def run_name(cfg: Config) -> str:
     if cfg.TRANSFER_FR:
         parts.append(f"tfr{cfg.TRANSFER_FR}" + ("h" if cfg.TRANSFER_TARGET == "hard" else ""))
     return "_".join(parts)
+
+
+def validate_flags(cfg: Config, t_ckpts: dict[str, list[str]]) -> None:
+    """
+    Reject flag combinations that cannot work, before any audio is decoded or any teacher is run.
+    t_ckpts is teachers.teacher_checkpoints(cfg) ({} when not training); a key with more than one
+    path is an out-of-fold teacher list.
+    """
+    if not cfg.TRAINING:
+        return
+    oof_lists = any(len(p) > 1 for p in t_ckpts.values())
+    if cfg.OOF_K and t_ckpts:
+        # oof_train_split keeps the global idx column: the teacher cache then raises an IndexError, or
+        # (OOF teacher lists) re-folds the reduced speaker set and leaks train speakers into the labels
+        raise ValueError("--OOF_K is for FT teacher runs; KD/MTKD students take out-of-fold teacher lists instead")
+    if cfg.TEACHER_DEV_DIAG and oof_lists:
+        # out-of-fold teachers are split by train speaker; dev has 1–2 speakers, so there is no
+        # single teacher per dev clip to report on
+        raise ValueError("--TEACHER_DEV_DIAG 1 does not support out-of-fold teacher lists")
+    if cfg.TRANSFER_FR and ("fr" not in t_ckpts or cfg.MIXUP or cfg.KD_GATE != "none" or cfg.OOF_K):
+        raise ValueError("--TRANSFER_FR needs an FR teacher and does not combine with --MIXUP, --KD_GATE or OOF_K")
+    if cfg.MIXUP and t_ckpts and (oof_lists or cfg.KD_GATE != "none"):
+        raise ValueError("--MIXUP 1 does not support out-of-fold teacher lists or --KD_GATE")

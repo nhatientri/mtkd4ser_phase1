@@ -80,7 +80,7 @@ Re-exported from `mtkd4ser.pipeline`: `compute_teacher_logits`, `compute_oof_tea
 
 These are separate decisions:
 - `inference.py` could reuse `runtime.pick_device`. It was out of scope this time.
-- `--OOF_K` with KD/MTKD is still not rejected up front: it crashes with an IndexError in the teacher cache. A guard would change behaviour, so it belongs in its own change.
+- `--OOF_K` with KD/MTKD is still not rejected up front: it crashes with an IndexError in the teacher cache. A guard would change behaviour, so it belongs in its own change. (Done in CHANGE16.)
 - Pushing the branch, and pointing the notebook's `REPO_BRANCH` at it.
 - The review found an older reproducibility issue that this change did not introduce. On a teacher-cache miss, `load_teacher` and the teacher DataLoaders draw from the global torch RNG before the student is built; on a cache hit they don't. So the same `--SEED` gives a different student initialisation on a fresh run than on a re-run with a warm cache. Fixing it (re-seed before `build_model`, or `torch.random.fork_rng()` around the teacher work) changes results, so it needs its own change.
 - OOF teachers get no W&B lineage link: `track_teacher_artifacts` passes the comma list as one reference, which fails softly.
