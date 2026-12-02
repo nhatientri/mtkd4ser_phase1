@@ -32,12 +32,10 @@ checkpoints/
 *.ckpt
 
 # ==============================================================================
-# Logs & TensorBoard
+# Logs
 # ==============================================================================
 runs/
-tb/
 *.log
-wandb/
 
 # ==============================================================================
 # Environments & Jupyter Notebooks
@@ -65,3 +63,26 @@ Thumbs.db
 pyrefly.toml
 *.sublime-project
 *.sublime-workspace
+
+# ==============================================================================
+# autoresearch (Kaggle runner outputs)
+# ==============================================================================
+autoresearch/build/
+autoresearch/runs/
+autoresearch/results.tsv
+autoresearch/quota.tsv
+
+# predict_video.py output files
+outputs/
+
+# Chrome extension: exported model, fixtures and vendored onnxruntime-web (export_extension_model.py)
+chrome-extension/model/
+chrome-extension/vendor/
+chrome-extension/node_modules/
+
+# Personal write-ups and drafts (kept local, not part of the code)
+Claude outputs/
+*.docx
+*.pptx
+reports/
+research_notes/

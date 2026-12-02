@@ -8,7 +8,7 @@ torchaudio>=2.0.0
 
 # Hugging Face Ecosystem
 transformers>=4.36.0
-datasets>=2.16.0
+datasets>=2.16.0,<4     # 4.x needs torchcodec (matched to torch) to decode audio
 accelerate>=0.26.0
 
 # Audio & Signal Processing
@@ -21,8 +21,12 @@ numpy>=1.24.0
 pandas>=2.0.0
 scikit-learn>=1.2.0
 
-# Experiment Tracking & Utilities
+# Utilities
 tqdm>=4.65.0
-tensorboard>=2.14.0
 pyarrow>=14.0.0
-wandb>=0.16.0
+pytest>=7.0
+
+# Optional: export_extension_model.py --onnx / --int8 (Chrome extension in-browser model)
+# onnx>=1.16
+# onnxruntime>=1.18
+# onnxscript>=0.2

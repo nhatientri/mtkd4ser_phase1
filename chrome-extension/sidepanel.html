@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Speech Emotion</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header>
+    <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <h1>Speech Emotion</h1>
+    <div class="state"><span id="state-dot"></span><span id="state">Idle</span></div>
+  </header>
+
+  <main>
+    <section class="card now" aria-label="Current estimate">
+      <p id="capture-source" class="muted" aria-live="polite" hidden></p>
+      <p id="emotion" aria-live="polite">Ready to analyze</p>
+      <p id="detail">Play English or French speech in this tab, then start.</p>
+      <ul id="scores" class="bars" aria-label="Smoothed model scores" hidden></ul>
+    </section>
+
+    <button id="toggle" type="button" disabled>Start analysis</button>
+    <label class="setting">Model runs
+      <select id="backend">
+        <option value="browser">In this browser (no setup)</option>
+        <option value="server">Local Python server</option>
+      </select>
+    </label>
+
+    <section class="card" aria-labelledby="timeline-title">
+      <div class="card-head">
+        <h2 id="timeline-title">Timeline</h2>
+        <span id="timeline-count" class="muted"></span>
+      </div>
+      <div id="timeline" class="timeline" role="list" aria-label="One cell per analysed window"></div>
+      <ul class="legend" aria-label="Legend">
+        <li><i data-kind="anger"></i>Anger</li>
+        <li><i data-kind="happiness"></i>Happiness</li>
+        <li><i data-kind="neutral"></i>Neutral</li>
+        <li><i data-kind="sadness"></i>Sadness</li>
+        <li><i data-kind="uncertain"></i>Uncertain</li>
+        <li><i data-kind="no-speech"></i>No speech</li>
+        <li><i data-kind="skipped"></i>Skipped (model busy)</li>
+      </ul>
+    </section>
+
+    <section class="card" aria-labelledby="summary-title">
+      <div class="card-head">
+        <h2 id="summary-title">Share of speech</h2>
+        <span class="muted">by window</span>
+      </div>
+      <ul id="summary" class="bars"></ul>
+    </section>
+
+    <section class="card" aria-labelledby="export-title">
+      <div class="card-head"><h2 id="export-title">Export</h2></div>
+      <div class="row">
+        <button id="export-csv" class="secondary" type="button" disabled>CSV</button>
+        <button id="export-srt" class="secondary" type="button" disabled>SRT subtitles</button>
+      </div>
+      <p class="muted small">Times are seconds since you pressed Start, not the video's own time. Only labels and scores are exported, never audio.</p>
+    </section>
+
+    <p id="model" class="muted small"></p>
+    <p class="footnote">Experimental · trained on acted English/French speech · often wrong · processed on this computer</p>
+  </main>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

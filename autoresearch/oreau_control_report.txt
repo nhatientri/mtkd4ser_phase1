@@ -1,0 +1,21 @@
+B025 Oréau held-out test. Four arms, same B022/B024 folds, seeds and update counts.
+Arm order: Labels / Whisper / Labels+Oréau / Whisper+Oréau.
+Fold    French UR (%)                  Equal-language UR (%)
+S1F1   75.52 / 78.12 / 71.88 / 80.21  70.32 / 72.69 / 68.44 / 74.11
+S2F2   81.25 / 66.67 / 73.96 / 67.71  73.11 / 67.25 / 68.95 / 66.53
+S3F3   55.73 / 59.38 / 53.12 / 55.73  57.34 / 60.79 / 56.73 / 58.92
+S4F4   69.79 / 65.10 / 65.62 / 66.67  64.70 / 62.87 / 61.42 / 64.41
+S5F5   54.69 / 53.65 / 50.00 / 57.29  58.34 / 58.46 / 57.57 / 60.95
+
+Mean English / French / equal-language UR / accuracy (%):
+        Labels  62.13 / 67.40 / 64.76 / 61.80
+       Whisper  64.24 / 64.58 / 64.41 / 63.67
+  Labels+Oréau  62.33 / 62.92 / 62.62 / 61.20
+ Whisper+Oréau  64.45 / 65.52 / 64.98 / 63.36
+
+Paired changes (percentage points, 95% fold/seed bootstrap interval):
+Oréau with labels  EN +0.20 [-1.68, +2.33] | FR -4.48 [-8.02, -0.73] | Mean -2.14 [-4.26, +0.54] | Accuracy -0.60 [-2.03, +1.36]
+Oréau with Whisper  EN +0.20 [-1.37, +1.68] | FR +0.94 [-1.88, +3.96] | Mean +0.57 [-1.02, +2.46] | Accuracy -0.31 [-1.74, +0.94]
+Whisper with Oréau  EN +2.12 [+0.55, +3.76] | FR +2.60 [-2.29, +7.29] | Mean +2.36 [-0.25, +4.69] | Accuracy +2.16 [+1.07, +3.35]
+Whisper+Oréau vs original labels  EN +2.32 [+1.13, +3.48] | FR -1.88 [-8.33, +4.06] | Mean +0.22 [-3.56, +3.64] | Accuracy +1.56 [-0.25, +3.29]
+Interaction  EN +0.00 [-2.06, +2.21] | FR +5.42 [+0.73, +8.75] | Mean +2.71 [-0.19, +4.48] | Accuracy +0.29 [-1.56, +1.71]

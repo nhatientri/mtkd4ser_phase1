@@ -1,0 +1,30 @@
+B022 bilingual-teacher control. All five held-out folds and both paired seeds.
+
+Student test UR (%) averaged over seeds. Arm columns show EN / FR / mean.
+Fold   Steps   FT                        Bilingual KD              Specialist KD             Δ specialist − bilingual (pp)
+S1F1    5380   65.13 / 75.52 / 70.32   67.31 / 71.35 / 69.33   65.63 / 78.12 / 71.88   -1.68 / +6.77 / +2.55
+S2F2    5410   64.97 / 81.25 / 73.11   64.97 / 72.40 / 68.68   64.13 / 71.35 / 67.74   -0.84 / -1.04 / -0.94
+S3F3    5240   58.94 / 55.73 / 57.34   59.60 / 51.04 / 55.32   59.73 / 53.12 / 56.43   +0.13 / +2.08 / +1.11
+S4F4    5310   59.60 / 69.79 / 64.70   59.77 / 72.92 / 66.34   57.89 / 74.48 / 66.19   -1.88 / +1.56 / -0.16
+S5F5    5130   61.99 / 54.69 / 58.34   64.66 / 53.65 / 59.16   63.29 / 54.69 / 58.99   -1.37 / +1.04 / -0.17
+FT     62.13 / 67.40 / 64.76
+KD     63.26 / 64.27 / 63.77
+MTKD   62.14 / 66.35 / 64.24
+
+Paired contrasts in percentage points (95% intervals, paired fold/seed bootstrap)
+MTKD − KD: EN -1.13 [-1.81, -0.38] | FR +2.08 [-0.42, +5.52] | mean +0.48 [-0.89, +2.13]
+  fold mean-language differences: S1F1 +2.55, S2F2 -0.94, S3F3 +1.11, S4F4 -0.16, S5F5 -0.17
+MTKD − FT: EN +0.01 [-1.37, +1.28] | FR -1.04 [-5.94, +3.33] | mean -0.52 [-3.13, +1.69]
+  fold mean-language differences: S1F1 +1.55, S2F2 -5.37, S3F3 -0.91, S4F4 +1.49, S5F5 +0.65
+KD − FT: EN +1.14 [-0.11, +2.37] | FR -3.13 [-7.08, +1.04] | mean -0.99 [-3.23, +1.14]
+  fold mean-language differences: S1F1 -0.99, S2F2 -4.43, S3F3 -2.01, S4F4 +1.65, S5F5 +0.82
+
+Teacher test UR (%) and measured teacher training minutes
+Fold   pooled EN/FR   specialists EN/FR   pooled min   specialists min (EN + FR)
+S1F1   66.50/83.33    68.18/90.62          40.00       40.02 (30.01 + 10.01)
+S2F2   68.87/77.08    75.00/81.25          40.00       40.01 (30.00 + 10.00)
+S3F3   67.49/59.38    67.53/71.88          40.01       40.01 (30.01 + 10.00)
+S4F4   71.17/77.08    63.49/90.62          40.01       40.01 (30.01 + 10.00)
+S5F5   70.47/70.83    71.21/66.67          40.02       40.01 (30.01 + 10.00)
+Mean   68.90/73.54    69.08/80.21
+Total training minutes: pooled 200.04, specialists 200.06 (150.03 EN + 50.02 FR, reused)

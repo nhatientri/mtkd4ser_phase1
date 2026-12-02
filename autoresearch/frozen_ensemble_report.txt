@@ -1,0 +1,8 @@
+Dev-only frozen model mixtures. Fixed weights, five folds, seed 42.
+Intervals are paired fold/clip bootstrap 95% intervals.
+EN: Whisper 73.55% UR, wav2vec2 block 6 63.50% UR. Whisper accuracy 74.19%.
+  25% wav2vec2 block 6  UR 74.07%, delta +0.52 pp [-0.63, +1.59], accuracy 74.62%, UR wins 3/5.
+  50% wav2vec2 block 6  UR 73.31%, delta -0.24 pp [-1.74, +1.23], accuracy 73.65%, UR wins 2/5.
+FR: Whisper 81.46% UR, WavLM Base Plus 63.96% UR. Whisper accuracy 79.76%.
+  25% WavLM Base Plus   UR 81.46%, delta -0.00 pp [-2.68, +2.66], accuracy 79.76%, UR wins 3/5.
+  50% WavLM Base Plus   UR 77.29%, delta -4.17 pp [-8.81, +0.30], accuracy 75.00%, UR wins 0/5.

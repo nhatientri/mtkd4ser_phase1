@@ -1,0 +1,24 @@
+B024 held-out test. Same B022 folds, seeds and optimizer steps. EN / FR / mean UR (%).
+Fold   FT                        Existing MTKD              Whisper MTKD
+S1F1   65.13 / 75.52 / 70.32    65.63 / 78.12 / 71.88    67.26 / 78.12 / 72.69
+S2F2   64.97 / 81.25 / 73.11    64.13 / 71.35 / 67.74    67.84 / 66.67 / 67.25
+S3F3   58.94 / 55.73 / 57.34    59.73 / 53.12 / 56.43    62.21 / 59.38 / 60.79
+S4F4   59.60 / 69.79 / 64.70    57.89 / 74.48 / 66.19    60.63 / 65.10 / 62.87
+S5F5   61.99 / 54.69 / 58.34    63.29 / 54.69 / 58.99    63.28 / 53.65 / 58.46
+
+Fold- and seed-averaged scores and clip accuracy (%):
+Labels only     62.13 / 67.40 / 64.76   accuracy 61.80
+Existing MTKD   62.14 / 66.35 / 64.24   accuracy 61.78
+Whisper MTKD    64.24 / 64.58 / 64.41   accuracy 63.67
+
+Whisper MTKD paired differences (pp, 95% fold/seed bootstrap intervals):
+vs Labels only: EN +2.12 [+1.03, +3.30] | FR -2.81 [-9.17, +2.81] | Mean -0.35 [-3.49, +2.79] | Accuracy +1.88 [+0.77, +3.26]
+vs Existing MTKD: EN +2.11 [+0.52, +3.26] | FR -1.77 [-6.25, +2.92] | Mean +0.17 [-1.97, +2.51] | Accuracy +1.90 [+0.86, +2.97]
+
+Whisper teacher dev UR (%), EN / FR:
+S1F1   72.90 / 83.33
+S2F2   67.21 / 92.71
+S3F3   70.21 / 78.12
+S4F4   68.21 / 61.46
+S5F5   69.55 / 62.50
+Mean     69.62 / 75.63
